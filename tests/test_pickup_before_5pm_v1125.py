@@ -156,6 +156,9 @@ def test_same_day_5pm_cutoff_changes_request_status_and_emits_one_event(tmp_path
         assert owner.get('/api/my/requests').json()['requests'][0]['status'] == 'Missed Pickup'
         assert staff.get('/api/admin/requests').json()['stats']['missed_pickup'] == 1
         assert staff.post(f'/api/admin/requests/{ref}/claim', headers=csrf(staff)).status_code == 409
+        monkeypatch.setattr(api_module, 'now', lambda: datetime.combine(
+            current_day, datetime.strptime('17:01:00', '%H:%M:%S').time(), tzinfo=MANILA))
+        assert owner.get('/api/my/requests').json()['requests'][0]['status'] == 'Missed Pickup'
         owner.get('/api/my/requests')
         staff.get('/api/admin/requests')
         with sqlite3.connect(path) as con:

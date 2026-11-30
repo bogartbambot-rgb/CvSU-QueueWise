@@ -10,7 +10,7 @@ const state = {
   csrf: '', user: null, today: '', documents: [], categories: [],
   view: 'dashboard', adminData: null, notifications: [], publicTracked: [], myRequests: [], authTab: 'Student', registerRole: 'Student', verificationEmail: '',
   staffTab: 'all', search: '', filter: 'All', requesterFilter: 'All', claimSearch: '', reviewId: null, cancelId: null, rescheduleId: null, lastSuccessId: null, trackedResult: null,
-  calendarAnchor: null, selectedCalendarDay: null, pickerOpen: false, requestMode: 'mine', requestDate: '', requestDraft: null,
+  pickupCalendarAnchor: null, calendarAnchor: null, selectedCalendarDay: null, pickerOpen: false, requestMode: 'mine', requestDate: '', requestDraft: null,
   helpTab: 'student', installPrompt: null, isInstalled: false, busy: false, renderToken: 0
 };
 const REGISTRAR_HOURS_NOTE = "Registrar office hours: Monday–Thursday, 8:00 AM–5:00 PM (Philippine time). Closed Friday, Saturday, and Sunday.";
@@ -288,6 +288,7 @@ async function navigateWithNotice(view,message,title='Success') {
   notify(message,false,title);
 }
 async function render() {
+  closeModal('myRequestDetailsModal');
   const requested = location.hash.replace(/^#/,'').split('?')[0];
   const view = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email',...detailViews].includes(requested)?requested:'dashboard';
   if (['login','register','verify-email'].includes(view) && state.user) {navigate('dashboard'); return;}
@@ -482,7 +483,7 @@ function dashboardStat(label,number,caption,symbol,detail) {
 function adminDashboard() {
   const data=state.adminData, stats=data.stats;
   const recent=data.requests.slice(0,8);
-  return hero({staff:true})+`<section class="admin-welcome"><div><span class="eyebrow">REGISTRAR REQUEST MONITORING</span><h2>Student and alumni transactions</h2><p>Review incoming document requests, prepare releases, and confirm collection. A processed document still needs registrar approval before collection.</p></div><div class="admin-welcome-actions">${button(`${icon('document')} View requests`,'go-requests','outline')}${button(`${icon('check')} Claimed / Released`,'go-claimed','primary')}</div></section>
+  return hero({staff:true})+adminHolidayBanner()+`<section class="admin-welcome"><div><span class="eyebrow">REGISTRAR REQUEST MONITORING</span><h2>Student and alumni transactions</h2><p>Review incoming document requests, prepare releases, and confirm collection. A processed document still needs registrar approval before collection.</p></div><div class="admin-welcome-actions">${button(`${icon('document')} View requests`,'go-requests','outline')}${button(`${icon('check')} Claimed / Released`,'go-claimed','primary')}</div></section>
     <section class="stat-grid admin-stat-grid">${stat('Student Requests',stats.students,'Submitted by students','user')}${stat('Alumni Requests',stats.alumni,'Submitted by alumni','user')}${stat('Pending Queue',stats.pending,'Waiting for processing','clock')}${stat('Approved for Pickup',stats.ready_to_claim,'Awaiting physical collection','document')}${stat('Claimed / Released',stats.claimed,'Confirmed handovers','check')}${stat('All Requests',stats.total,'Including legacy records','layers')}</section>
     ${(stats.missed_pickup||stats.reschedule_requested)?`<div class="pickup-warning" role="status"><span>${icon('calendar')} <strong>Pickup follow-ups:</strong> ${stats.missed_pickup||0} missed appointment(s) · ${stats.reschedule_requested||0} reschedule request(s)</span>${button('Review missed pickups','view-missed','outline sm')}${button('Review reschedule requests','view-reschedules','outline sm')}</div>`:''}
     <div class="section-grid"><section class="panel"><div class="panel-header"><div><h2>Recent student & alumni requests</h2><p>Latest submissions, requester type and current status</p></div><button class="text-button" data-action="go-requests">View all ${icon('arrow')}</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Request ID</th><th>Requester / Document</th><th>Type</th><th>Status</th></tr></thead><tbody>${recent.map(r=>`<tr><td class="main-cell">${escapeHtml(r.public_id)}</td><td class="main-cell">${escapeHtml(r.requester_name)}<span class="sub-cell">${escapeHtml(r.document_type)}</span></td><td><span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></td><td>${statusBadge(effectiveStatus(r))}</td></tr>`).join('')||`<tr><td colspan="4">${empty('No requests yet','Student and alumni submissions will appear here once received.')}</td></tr>`}</tbody></table></div></section>
@@ -512,13 +513,228 @@ function requesterDashboard() {
 // Use local calendar dates and never convert a user's chosen day into UTC.
 const dateKey = dt => `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
 const parseCalendarDate = key => /^\d{4}-\d{2}-\d{2}$/.test(key||'') ? new Date(Number(key.slice(0,4)), Number(key.slice(5,7))-1, Number(key.slice(8,10))) : new Date();
+// National holidays only. Proclamations 1006 (2025), 1189, 1264 and 1427 (2026).
+// Update this table when new proclamations are issued. No estimated dates or local holidays.
+const PH_HOLIDAYS = Object.freeze({
+  "2026-01-01": {
+    "name": "New Year's Day",
+    "type": "regular"
+  },
+  "2026-02-17": {
+    "name": "Chinese New Year",
+    "type": "nonworking"
+  },
+  "2026-02-25": {
+    "name": "EDSA People Power Anniversary",
+    "type": "working"
+  },
+  "2026-03-20": {
+    "name": "Eid'l Fitr",
+    "type": "regular"
+  },
+  "2026-04-02": {
+    "name": "Maundy Thursday",
+    "type": "regular"
+  },
+  "2026-04-03": {
+    "name": "Good Friday",
+    "type": "regular"
+  },
+  "2026-04-04": {
+    "name": "Black Saturday",
+    "type": "nonworking"
+  },
+  "2026-04-09": {
+    "name": "Araw ng Kagitingan",
+    "type": "regular"
+  },
+  "2026-05-01": {
+    "name": "Labor Day",
+    "type": "regular"
+  },
+  "2026-05-27": {
+    "name": "Eid'l Adha",
+    "type": "regular"
+  },
+  "2026-06-12": {
+    "name": "Independence Day",
+    "type": "regular"
+  },
+  "2026-08-21": {
+    "name": "Ninoy Aquino Day",
+    "type": "nonworking"
+  },
+  "2026-08-31": {
+    "name": "National Heroes Day",
+    "type": "regular"
+  },
+  "2026-11-01": {
+    "name": "All Saints' Day",
+    "type": "nonworking"
+  },
+  "2026-11-02": {
+    "name": "All Souls' Day",
+    "type": "nonworking"
+  },
+  "2026-11-30": {
+    "name": "Bonifacio Day",
+    "type": "regular"
+  },
+  "2026-12-08": {
+    "name": "Feast of the Immaculate Conception",
+    "type": "nonworking"
+  },
+  "2026-12-24": {
+    "name": "Christmas Eve",
+    "type": "nonworking"
+  },
+  "2026-12-25": {
+    "name": "Christmas Day",
+    "type": "regular"
+  },
+  "2026-12-30": {
+    "name": "Rizal Day",
+    "type": "regular"
+  },
+  "2026-12-31": {
+    "name": "Last Day of the Year",
+    "type": "nonworking"
+  },
+  "2027-01-01": {
+    "name": "New Year's Day",
+    "type": "regular"
+  },
+  "2027-02-06": {
+    "name": "Chinese New Year",
+    "type": "nonworking"
+  },
+  "2027-02-25": {
+    "name": "EDSA People Power Anniversary",
+    "type": "working"
+  },
+  "2027-03-25": {
+    "name": "Maundy Thursday",
+    "type": "regular"
+  },
+  "2027-03-26": {
+    "name": "Good Friday",
+    "type": "regular"
+  },
+  "2027-03-27": {
+    "name": "Black Saturday",
+    "type": "nonworking"
+  },
+  "2027-04-09": {
+    "name": "Araw ng Kagitingan",
+    "type": "regular"
+  },
+  "2027-05-01": {
+    "name": "Labor Day",
+    "type": "regular"
+  },
+  "2027-06-12": {
+    "name": "Independence Day",
+    "type": "regular"
+  },
+  "2027-08-21": {
+    "name": "Ninoy Aquino Day",
+    "type": "nonworking"
+  },
+  "2027-08-30": {
+    "name": "National Heroes Day",
+    "type": "regular"
+  },
+  "2027-11-01": {
+    "name": "All Saints' Day",
+    "type": "nonworking"
+  },
+  "2027-11-02": {
+    "name": "All Souls' Day",
+    "type": "nonworking"
+  },
+  "2027-11-30": {
+    "name": "Bonifacio Day",
+    "type": "regular"
+  },
+  "2027-12-08": {
+    "name": "Feast of the Immaculate Conception",
+    "type": "nonworking"
+  },
+  "2027-12-24": {
+    "name": "Christmas Eve",
+    "type": "nonworking"
+  },
+  "2027-12-25": {
+    "name": "Christmas Day",
+    "type": "regular"
+  },
+  "2027-12-30": {
+    "name": "Rizal Day",
+    "type": "regular"
+  },
+  "2027-12-31": {
+    "name": "Last Day of the Year",
+    "type": "nonworking"
+  }
+});
+const HOLIDAY_TYPES = Object.freeze({regular:'Regular holiday',nonworking:'Special non-working day',working:'Special working day'});
+const holidayFor = key => Object.hasOwn(PH_HOLIDAYS,key) ? PH_HOLIDAYS[key] : null;
+const holidayText = holiday => `${holiday.name} · ${HOLIDAY_TYPES[holiday.type]}`;
+const holidayWarning = holiday => holiday.type === 'working' ? 'Special working day; normal weekday rules apply.' : 'National holiday; actual collection availability may differ. Confirm with the registrar.';
+function holidayMonthMarkup(focus) {
+  const prefix=dateKey(focus).slice(0,7);
+  const entries=Object.entries(PH_HOLIDAYS).filter(([key])=>key.startsWith(prefix));
+  const year=focus.getFullYear();
+  const coverage=year===2026||year===2027;
+  return `<div class="needed-holidays"><div class="needed-holiday-heading">${icon('calendar')} <strong>Philippine holidays</strong></div>${entries.length?`<ul class="needed-holiday-list">${entries.map(([key,h])=>`<li><span class="holiday-marker holiday-${h.type}" aria-hidden="true"></span><strong>${Number(key.slice(8))}</strong><span>${escapeHtml(h.name)}<small>${HOLIDAY_TYPES[h.type]}</small></span></li>`).join('')}</ul>`:coverage?'<p>No holidays listed for this month.</p>':''}<p>${coverage?'National dates as proclaimed. Local closures and later announcements are not included.':'Official holiday list is not included for this year yet.'}${year===2027?' Eid dates are pending separate proclamations.':''}</p></div>`;
+}
 const registrarDayOpen = key => /^\d{4}-\d{2}-\d{2}$/.test(key||'') && [1,2,3,4].includes(parseCalendarDate(key).getDay());
 const nextOpenDay = key => { const d=parseCalendarDate(key); for(let i=0;i<7 && ![1,2,3,4].includes(d.getDay());i++)d.setDate(d.getDate()+1); return dateKey(d); };
 const registrarPickupValid = value => {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value||'')) return false;
   const day=value.slice(0,10), hour=Number(value.slice(11,13));
-  return registrarDayOpen(day) && hour>=8 && hour<17;
+  return pickupDayOpen(day) && hour>=8 && hour<17;
 };
+// Holiday closures apply to actual pickup appointments, not requested deadlines.
+const pickupHolidayClosed = key => ['regular','nonworking'].includes(holidayFor(key)?.type);
+const pickupDayOpen = key => registrarDayOpen(key) && !pickupHolidayClosed(key);
+const manilaToday = () => state.today || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function pickupDateLimit(){const d=parseCalendarDate(manilaToday());d.setDate(d.getDate()+365);return dateKey(d);}
+function suggestedPickup(){const d=parseCalendarDate(manilaToday());d.setDate(d.getDate()+1);while(!pickupDayOpen(dateKey(d)))d.setDate(d.getDate()+1);return dateKey(d)+'T15:00';}
+function holidayInline(key){const h=holidayFor(key);return h?`<small class="admin-holiday-inline"><span class="holiday-marker holiday-${h.type}" aria-hidden="true"></span> ${escapeHtml(holidayText(h))}${pickupHolidayClosed(key)?' · No new pickup appointments':''}</small>`:'';}
+function adminHolidayBanner(){
+  const today=manilaToday(), entry=Object.entries(PH_HOLIDAYS).find(([key])=>key>=today);
+  return `<section class="role-info-row admin-holiday-banner"><div class="role-info-icon">${icon('calendar')}</div><div><strong>${entry?(entry[0]===today?'Holiday today':'Next national holiday'):'Philippine holidays'}</strong><p>${entry?`${dayLabel(entry[0])} · ${escapeHtml(holidayText(entry[1]))}`:'No further dates in the included official holiday list.'}</p>${entry&&pickupHolidayClosed(entry[0])?'<small>New pickup appointments are unavailable on this date.</small>':''}</div></section>`;
+}
+function pickupCalendarMarkup(value){
+  const today=manilaToday(), chosen=(value||'').slice(0,10), focus=parseCalendarDate(state.pickupCalendarAnchor||chosen||today);
+  const first=new Date(focus.getFullYear(),focus.getMonth(),1), offset=(first.getDay()+6)%7;
+  const count=Math.ceil((offset+new Date(focus.getFullYear(),focus.getMonth()+1,0).getDate())/7)*7;
+  const cells=Array.from({length:count},(_,i)=>{
+    const d=new Date(first);d.setDate(1-offset+i);const key=dateKey(d),h=holidayFor(key),disabled=key<today||key>pickupDateLimit()||!pickupDayOpen(key);
+    const desc=[dayLabel(key),h?holidayText(h):'',pickupHolidayClosed(key)?'No pickup appointments':!registrarDayOpen(key)?'Registrar closed Friday–Sunday':disabled?'Unavailable':''].filter(Boolean).join(' · ');
+    return `<button type="button" class="needed-day ${d.getMonth()!==focus.getMonth()?'outside':''} ${key===today?'is-today':''} ${key===chosen?'is-selected':''} ${h?'has-holiday holiday-'+h.type:''}" data-pickup-day="${key}" aria-label="${escapeHtml(desc)}" title="${escapeHtml(desc)}" aria-pressed="${key===chosen}" ${disabled?'disabled':''}><span>${d.getDate()}</span>${h?`<span class="holiday-marker holiday-${h.type}" aria-hidden="true"></span>`:''}</button>`;
+  }).join('');
+  return `<div class="needed-calendar-head"><div><p class="eyebrow">PICKUP DATE</p><h3>${new Intl.DateTimeFormat('en-PH',{month:'long',year:'numeric'}).format(focus)}</h3></div><div class="needed-calendar-controls"><button type="button" data-pickup-nav="today" class="needed-calendar-today">Today</button><button type="button" data-pickup-nav="prev" aria-label="Previous pickup month">‹</button><button type="button" data-pickup-nav="next" aria-label="Next pickup month">›</button></div></div><div class="needed-weekdays">${['M','T','W','T','F','S','S'].map((x,i)=>`<span aria-label="${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i]}">${x}</span>`).join('')}</div><div class="needed-day-grid">${cells}</div>${holidayMonthMarkup(focus)}<p class="registrar-hours-note">Regular and special non-working holidays, Friday–Sunday, and dates outside the booking window are unavailable for pickup. Choose a date, then set the time above.</p>`;
+}
+function updatePickupWarning(){
+  const field=$('#reviewPickupAt'), warning=$('#pickupScheduleWarning');if(!field||!warning)return;
+  const value=field.value,day=value.slice(0,10),h=holidayFor(day);
+  const invalid=!registrarPickupValid(value)||day<manilaToday()||day>pickupDateLimit();
+  warning.textContent=!value?'Choose a pickup date and time.':pickupHolidayClosed(day)?holidayText(h)+'. No new pickup appointments on this date.':!registrarDayOpen(day)?'Registrar closed Friday–Sunday. Choose Monday–Thursday.':day<manilaToday()||day>pickupDateLimit()?'Choose a future pickup within 365 days.':!registrarPickupValid(value)?'Outside office hours. Choose 8:00 AM to before 5:00 PM.':(h?holidayText(h)+'. ':'')+'Valid weekday and office hours; final availability is checked on submission.';
+  warning.classList.toggle('is-invalid',invalid);
+}
+function redrawPickupCalendar(){const cal=$('#pickupCalendarContent');if(cal)cal.innerHTML=pickupCalendarMarkup($('#reviewPickupAt')?.value);}
+function movePickupMonth(direction){
+  const today=manilaToday();if(direction==='today')state.pickupCalendarAnchor=today;
+  else {const d=parseCalendarDate(state.pickupCalendarAnchor||$('#reviewPickupAt')?.value?.slice(0,10)||today);d.setDate(1);d.setMonth(d.getMonth()+(direction==='prev'?-1:1));if(dateKey(d).slice(0,7)<today.slice(0,7)||dateKey(d).slice(0,7)>pickupDateLimit().slice(0,7))return;state.pickupCalendarAnchor=dateKey(d);}
+  redrawPickupCalendar();
+}
+function choosePickupDay(day){
+  const field=$('#reviewPickupAt');if(!field||!pickupDayOpen(day)||day<manilaToday()||day>pickupDateLimit())return;
+  field.value=day+'T'+(field.value.slice(11,16)||'15:00');state.pickupCalendarAnchor=day;updatePickupWarning();redrawPickupCalendar();
+  const details=$('#pickupCalendarPanel');if(details)details.open=false;field.focus();
+}
 function pickerMonthMarkup() {
   const today = state.today || dateKey(new Date());
   const chosen = state.selectedCalendarDay || state.requestDate || nextOpenDay(today);
@@ -535,20 +751,22 @@ function pickerMonthMarkup() {
   const cells=Array.from({length:calendarCellCount},(_,i)=>{
     const date=new Date(start);date.setDate(start.getDate()+i);
     const key=dateKey(date), closed=!registrarDayOpen(key), disabled=key<today||key>limit||closed;
-    const outside=date.getMonth()!==focus.getMonth();
-    return `<button type="button" class="needed-day ${outside?'outside':''} ${key===today?'is-today':''} ${key===chosen?'is-selected':''}" data-needed-day="${key}" aria-label="${dayLabel(key)}${closed?', registrar closed Friday to Sunday':disabled?', unavailable':''}" title="${closed?'Registrar closed Friday–Sunday':''}" aria-pressed="${key===chosen}" ${disabled?'disabled':''}><span>${date.getDate()}</span></button>`;
+    const outside=date.getMonth()!==focus.getMonth(), holiday=holidayFor(key);
+    const description=[dayLabel(key),holiday?holidayText(holiday):'',closed?'Registrar closed Friday–Sunday':disabled?'Unavailable':''].filter(Boolean).join(' · ');
+    return `<button type="button" class="needed-day ${outside?'outside':''} ${key===today?'is-today':''} ${key===chosen?'is-selected':''} ${holiday?'has-holiday holiday-'+holiday.type:''}" data-needed-day="${key}" aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}" aria-pressed="${key===chosen}" ${disabled?'disabled':''}><span>${date.getDate()}</span>${holiday?`<span class="holiday-marker holiday-${holiday.type}" aria-hidden="true"></span>`:''}</button>`;
   }).join('');
   return `<div class="needed-calendar-head"><div><p class="eyebrow">SELECT DATE NEEDED</p><h3>${title}</h3></div><div class="needed-calendar-controls"><button type="button" class="needed-calendar-today" data-needed-nav="today">Today</button><button type="button" data-needed-nav="prev" aria-label="Previous month">‹</button><button type="button" data-needed-nav="next" aria-label="Next month">›</button></div></div>
    <div class="needed-weekdays">${['M','T','W','T','F','S','S'].map((x,i)=>`<span aria-label="${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i]}">${x}</span>`).join('')}</div>
    <div class="needed-day-grid">${cells}</div>
+   ${holidayMonthMarkup(focus)}
    <p class="registrar-hours-note" role="note">${REGISTRAR_HOURS_NOTE} Friday–Sunday dates are unavailable.</p>
-   <div class="needed-calendar-footer"><div><span>YOUR CHOICE</span><strong>${dayLabel(chosen)}</strong><small>This is your requested date, not a promised release date.</small></div><button class="button primary" type="button" data-action="apply-needed-date" ${chosen<today||chosen>limit||!registrarDayOpen(chosen)?'disabled':''}>${icon('check')} Use this date</button></div>`;
+   <div class="needed-calendar-footer"><div><span>YOUR CHOICE</span><strong>${dayLabel(chosen)}</strong><small>This is your requested date, not a promised release date.</small>${holidayFor(chosen)?`<small class="needed-holiday-selection">${escapeHtml(holidayText(holidayFor(chosen)))}. ${escapeHtml(holidayWarning(holidayFor(chosen)))}</small>`:''}</div><button class="button primary" type="button" data-action="apply-needed-date" ${chosen<today||chosen>limit||!registrarDayOpen(chosen)?'disabled':''}>${icon('check')} Use this date</button></div>`;
 }
 function dateNeededWidget() {
   const selected=state.requestDate;
   return `<div class="form-label full-span needed-date-field"><span>Date Needed <span class="required">*</span></span>
     <input type="hidden" id="dateNeededValue" name="deadline" value="${escapeHtml(selected)}">
-    <div class="needed-date-box"><span class="needed-calendar-symbol">${icon('calendar')}</span><div class="needed-date-copy"><small>WHEN DO YOU NEED YOUR DOCUMENT?</small><strong id="dateNeededLabel">${selected?dayLabel(selected):'Select your preferred date'}</strong><span>Registrar staff will see this date when reviewing your request.</span></div><button type="button" class="button outline" id="openDatePicker" data-action="toggle-needed-picker" aria-expanded="${state.pickerOpen}" aria-controls="neededCalendarContent">${icon('calendar')} ${selected?'Change date':'Choose date'}</button></div>
+    <div class="needed-date-box"><span class="needed-calendar-symbol">${icon('calendar')}</span><div class="needed-date-copy"><small>WHEN DO YOU NEED YOUR DOCUMENT?</small><strong id="dateNeededLabel">${selected?dayLabel(selected):'Select your preferred date'}</strong><span>Registrar staff will see this date when reviewing your request.</span><span id="selectedHolidayNote" class="needed-holiday-selection" ${holidayFor(selected)?'':'hidden'}>${holidayFor(selected)?escapeHtml(holidayText(holidayFor(selected))+'. '+holidayWarning(holidayFor(selected))):''}</span></div><button type="button" class="button outline" id="openDatePicker" data-action="toggle-needed-picker" aria-expanded="${state.pickerOpen}" aria-controls="neededCalendarContent">${icon('calendar')} ${selected?'Change date':'Choose date'}</button></div>
     <div class="needed-calendar ${state.pickerOpen?'':'hidden'}" id="neededCalendarContent">${pickerMonthMarkup()}</div>
     <small>Select a Monday–Thursday Date Needed (up to 3 years ahead). Friday, Saturday and Sunday are closed. This date affects the priority score, but release still needs registrar approval.</small><p class="registrar-hours-note" role="note">${REGISTRAR_HOURS_NOTE} Requests with Friday–Sunday needed dates cannot be submitted.</p>
   </div>`;
@@ -560,7 +778,7 @@ function redrawNeededPicker(){
   const button=$('#openDatePicker');if(button){button.setAttribute('aria-expanded',String(state.pickerOpen));button.innerHTML=`${icon('calendar')} ${state.requestDate?'Change date':'Choose date'}`;}
 }
 function moveNeededMonth(direction){
-  if(direction==='today'){state.selectedCalendarDay=nextOpenDay(state.today);state.calendarAnchor=state.selectedCalendarDay;}
+  if(direction==='today'){state.selectedCalendarDay=nextOpenDay(state.today);state.calendarAnchor=state.today;}
   else {
     const focus=parseCalendarDate(state.calendarAnchor || state.today);
     focus.setDate(1); focus.setMonth(focus.getMonth()+(direction==='prev'?-1:1));
@@ -591,19 +809,45 @@ function applyNeededDate(){
   const input=$('#dateNeededValue'), label=$('#dateNeededLabel');
   if(input)input.value=day;
   if(label)label.textContent=dayLabel(day);
+  const holiday=holidayFor(day), holidayNote=$('#selectedHolidayNote');
+  if(holidayNote){holidayNote.hidden=!holiday;holidayNote.textContent=holiday?holidayText(holiday)+'. '+holidayWarning(holiday):'';}
   redrawNeededPicker();
-  notify(`Date Needed: ${dayLabel(day)}. You can now submit your request.`,false,'Date selected','info');
+  notify(`Date Needed: ${dayLabel(day)}. ${holiday?holidayText(holiday)+'. '+holidayWarning(holiday)+' ':''}You can now submit your request.`,false,'Date selected','info');
+}
+// Shared read-only request details for the authenticated Student and Alumni portals.
+function requesterRowActions(r) {
+  const details=staffRowAction(r,'my-request-details','info','View details for');
+  const action=canCancel(r)?staffRowAction(r,'open-cancel','close','Cancel request'):canRequestReschedule(r)?staffRowAction(r,'open-reschedule','calendar','Request new pickup date for'):'';
+  return `<div class="staff-row-actions requester-row-actions">${details}${action}</div>`;
 }
 function myRequestsTable(items) {
   if(!items?.length) return empty('No requests yet','Create a request for one or more documents to see them here.',button('New request','new-request','primary'));
-  return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Requested documents</th><th>Date Needed / Why</th><th>Registrar decision</th><th>Collection schedule</th><th>Action</th></tr></thead><tbody>${items.map(r=>`<tr>
-    <td class="main-cell">${escapeHtml(r.public_id)}<span class="sub-cell">${dayLabel(r.submission_date)}</span></td>
-    <td><div class="doc-chip-list">${documentsMarkup(r)}</div><span class="sub-cell">Purpose: ${escapeHtml(r.purpose||'—')}</span></td>
-    <td>${dayLabel(r.deadline)}<span class="sub-cell wrap-cell">${escapeHtml(r.date_reason||'No date explanation (legacy record)')}</span></td>
-    <td>${statusBadge(r.status)}${r.declined_reason?`<p class="decision-note"><strong>Decline reason:</strong> ${escapeHtml(r.declined_reason)}</p>`:''}${r.cancelled_reason?`<p class="decision-note">${escapeHtml(r.cancelled_reason)}</p>`:''}${r.reschedule_requested_at?`<p class="decision-note">New pickup date requested: ${escapeHtml(r.reschedule_reason||'')}</p>`:''}${r.status==='Missed Pickup'?`<p class="decision-note"><strong>Pickup missed:</strong> The Registrar closed at 5:00 PM without confirmed collection. Please request another appointment.</p>`:''}</td>
-    <td>${r.pickup_at?`<strong>${datetime(r.pickup_at)}</strong><span class="sub-cell wrap-cell">${escapeHtml(r.pickup_note||'Collection at the registrar')}</span><span class="sub-cell wrap-cell pickup-cutoff-note">${PICKUP_CUTOFF_NOTE}</span>`:'<span class="muted-final">To be scheduled by registrar</span>'}</td>
-    <td>${canCancel(r)?button('Cancel request','open-cancel','outline sm',`data-id="${escapeHtml(r.public_id)}"`):canRequestReschedule(r)?button('Request new pickup date','open-reschedule','outline sm',`data-id="${escapeHtml(r.public_id)}"`):'<span class="muted-final">—</span>'}</td>
-  </tr>`).join('')}</tbody></table></div>`;
+  const guide=`<div class="requester-table-guide"><span>${icon('info')} Details</span>${items.some(canCancel)?`<span>${icon('close')} Cancel request</span>`:''}${items.some(r=>!canCancel(r)&&canRequestReschedule(r))?`<span>${icon('calendar')} Request new pickup date</span>`:''}</div>`;
+  return `${guide}<div class="table-wrap requester-compact-wrap"><table class="data-table requester-compact-table" role="table" aria-label="My document requests"><colgroup><col class="requester-col-id"><col class="requester-col-doc"><col class="requester-col-date"><col class="requester-col-status"><col class="requester-col-actions"></colgroup><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Reference</th><th scope="col" role="columnheader">Documents</th><th scope="col" role="columnheader">Date needed</th><th scope="col" role="columnheader">Status / pickup</th><th scope="col" role="columnheader">Actions</th></tr></thead><tbody role="rowgroup">${items.map(r=>{
+    const docs=documentList(r);
+    return `<tr role="row">
+    <td role="cell" class="main-cell requester-id-cell" data-label="Reference">${escapeHtml(r.public_id)}</td>
+    <td role="cell" class="requester-doc-cell" data-label="Documents"><span class="requester-doc-preview">${escapeHtml(docs[0]||'—')}</span>${docs.length>1?`<span class="staff-doc-count">+${docs.length-1} more</span>`:''}</td>
+    <td role="cell" class="requester-date-cell" data-label="Date needed">${dayLabel(r.deadline)}</td>
+    <td role="cell" class="requester-status-cell" data-label="Status / pickup">${statusBadge(r.status)}${r.pickup_at?`<span class="requester-pickup-preview">${icon('calendar')} ${datetime(r.pickup_at)}</span>`:''}</td>
+    <td role="cell" class="requester-actions-cell" data-label="Actions">${requesterRowActions(r)}</td>
+  </tr>`;}).join('')}</tbody></table></div>`;
+}
+function myRequestDetails(r) {
+  const field=(label,value,wide=false)=>`<div class="staff-detail-field${wide?' staff-detail-wide':''}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<div class="staff-detail-identity"><div><span class="eyebrow">REFERENCE NUMBER</span><h3>${escapeHtml(r.public_id)}</h3></div>${statusBadge(r.status)}</div>
+    <dl class="staff-detail-grid">
+      ${field('Requested documents',`<div class="doc-chip-list">${documentsMarkup(r)||'—'}</div>`,true)}
+      ${field('Purpose',escapeHtml(r.purpose||'—'),true)}
+      ${field('Submitted on',dayLabel(r.submission_date))}
+      ${field('Date needed',dayLabel(r.deadline))}
+      ${field('Why this date?',escapeHtml(r.date_reason||'No date explanation (legacy record)'),true)}
+      ${r.declined_reason?field('Decline reason',escapeHtml(r.declined_reason),true):''}
+      ${r.cancelled_reason?field('Cancellation reason',escapeHtml(r.cancelled_reason),true):''}
+      ${r.reschedule_requested_at?field('New pickup date requested',escapeHtml(r.reschedule_reason||'—'),true):''}
+      ${r.status==='Missed Pickup'?field('Pickup missed','The Registrar closed at 5:00 PM without confirmed collection. Please request another appointment.',true):''}
+      ${field('Collection schedule',r.pickup_at?`<strong>${datetime(r.pickup_at)}</strong><p>${escapeHtml(r.pickup_note||'Collection at the registrar')}</p><p class="pickup-cutoff-note">${PICKUP_CUTOFF_NOTE}</p>`:'To be scheduled by registrar',true)}
+    </dl><div class="staff-detail-footer"><button type="button" class="button outline" data-close="myRequestDetailsModal">Close</button></div>`;
 }
 function publicDashboard() {
   const current=state.publicTracked;
@@ -690,8 +934,8 @@ function staffRequestDetails(r) {
       ${field('Requester type',escapeHtml(requesterLabel(r)))}
       ${field('Requested documents',`<div class="doc-chip-list">${documentsMarkup(r)||'—'}</div>`,true)}
       ${field('Purpose',escapeHtml(r.purpose||'Not stated'),true)}
-      ${field('Date Needed / Reason',`<strong>${dayLabel(r.deadline)}</strong><p>${escapeHtml(r.date_reason||'Legacy: no reason')}</p>`,true)}
-      ${field('Pickup schedule',r.pickup_at?datetime(r.pickup_at):'Not scheduled')}
+      ${field('Date Needed / Reason',`<strong>${dayLabel(r.deadline)}</strong>${holidayInline(r.deadline)}<p>${escapeHtml(r.date_reason||'Legacy: no reason')}</p>`,true)}
+      ${field('Pickup schedule',r.pickup_at?datetime(r.pickup_at)+holidayInline(r.pickup_at.slice(0,10)):'Not scheduled')}
       ${field('Score',effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—')}
       ${r.pickup_note?field('Pickup instructions',escapeHtml(r.pickup_note),true):''}
     </dl><div class="staff-detail-footer"><button type="button" class="button outline" data-close="staffDetailsModal">Close</button></div>`;
@@ -704,19 +948,16 @@ function reviewRequestHtml(r) {
   const canSchedule=!closed&&r.decision_at&&(!r.approved_at||canReschedule);
   const canClaim=!closed&&r.approved_at&&!canReschedule;
   const deadlineReason=escapeHtml(r.date_reason||'Legacy record — no explanation provided');
-  const earliest=new Date(Date.now()+24*60*60*1000);
-  earliest.setHours(15, 0, 0, 0); // Suggest an open weekday at 3 PM, not Friday–Sunday.
-  while(![1,2,3,4].includes(earliest.getDay()))earliest.setDate(earliest.getDate()+1);
-  const localValue=String(earliest.getFullYear())+'-'+String(earliest.getMonth()+1).padStart(2,'0')+'-'+String(earliest.getDate()).padStart(2,'0')+'T'+String(earliest.getHours()).padStart(2,'0')+':'+String(earliest.getMinutes()).padStart(2,'0');
+  const localValue=suggestedPickup();
   return `<div class="review-card">
     <div class="review-overview"><span class="eyebrow">REQUEST DETAILS · ${escapeHtml(r.public_id)}</span><h3>${escapeHtml(r.requester_name)} <span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></h3>
-      <div class="review-meta"><div><small>Requested documents</small><div class="doc-chip-list">${documentsMarkup(r)}</div></div><div><small>Purpose</small><strong>${escapeHtml(r.purpose||'Not stated')}</strong></div><div><small>Date needed by requester</small><strong>${dayLabel(r.deadline)}</strong></div><div><small>Why this date?</small><p>${deadlineReason}</p></div><div><small>Current status</small>${statusBadge(status)}</div><div><small>Priority score</small><strong>${Number(r.priority_score).toFixed(2)} / 100</strong></div></div>
+      <div class="review-meta"><div><small>Requested documents</small><div class="doc-chip-list">${documentsMarkup(r)}</div></div><div><small>Purpose</small><strong>${escapeHtml(r.purpose||'Not stated')}</strong></div><div><small>Date needed by requester</small><strong>${dayLabel(r.deadline)}</strong>${holidayInline(r.deadline)}</div><div><small>Why this date?</small><p>${deadlineReason}</p></div><div><small>Current status</small>${statusBadge(status)}</div><div><small>Priority score</small><strong>${Number(r.priority_score).toFixed(2)} / 100</strong></div></div>
       ${r.declined_reason?`<p class="decision-alert"><strong>Declined:</strong> ${escapeHtml(r.declined_reason)}</p>`:''}
       ${r.cancelled_reason?`<p class="decision-alert"><strong>Cancelled:</strong> ${escapeHtml(r.cancelled_reason)}</p>`:''}
-      ${r.pickup_at?`<div class="pickup-summary"><strong>${icon('calendar')} ${canReschedule?'Previous pickup':'Pickup'}: ${datetime(r.pickup_at)}</strong><p>${escapeHtml(r.pickup_note||'No additional instructions')}</p><p class="pickup-cutoff-note">${PICKUP_CUTOFF_NOTE}</p></div>`:''}${r.reschedule_reason?`<p class="decision-alert"><strong>Reschedule request:</strong> ${escapeHtml(r.reschedule_reason)}</p>`:''}${status==='Missed Pickup'?`<p class="decision-alert">The scheduled pickup date reached the 5:00 PM closing time without confirmed collection. Assign a new schedule.</p>`:''}
+      ${r.pickup_at?`<div class="pickup-summary"><strong>${icon('calendar')} ${canReschedule?'Previous pickup':'Pickup'}: ${datetime(r.pickup_at)}</strong>${holidayInline(r.pickup_at.slice(0,10))}<p>${escapeHtml(r.pickup_note||'No additional instructions')}</p><p class="pickup-cutoff-note">${PICKUP_CUTOFF_NOTE}</p></div>`:''}${r.reschedule_reason?`<p class="decision-alert"><strong>Reschedule request:</strong> ${escapeHtml(r.reschedule_reason)}</p>`:''}${status==='Missed Pickup'?`<p class="decision-alert">The scheduled pickup date reached the 5:00 PM closing time without confirmed collection. Assign a new schedule.</p>`:''}
     </div><div class="review-actions">
       ${canDecide?`<h3>Approve or decline</h3><p class="panel-subtitle">Approve to begin preparing the documents. When declining, a clear reason is required and will be visible to the requester.</p><label class="form-label">Decline reason<textarea id="reviewDeclineReason" rows="3" minlength="10" maxlength="500" placeholder="Explain why the request cannot be accepted."></textarea></label><div class="review-button-pair">${button('Approve request','approve-request','primary',`data-id="${escapeHtml(r.public_id)}"`)}${button('Decline request','decline-request','outline',`data-id="${escapeHtml(r.public_id)}"`)}</div>`:''}
-      ${canSchedule?`<h3>${canReschedule?'Reschedule document collection':'Schedule document collection'}</h3><p class="panel-subtitle">The registrar chooses when documents can be picked up. The requested Date Needed is a preference, not a guaranteed pickup date.</p><p class="pickup-cutoff-note" role="note">${PICKUP_CUTOFF_NOTE} ${REGISTRAR_HOURS_NOTE} Choose a Monday–Thursday appointment from 8:00 AM and before 5:00 PM (Philippine time).</p><label class="form-label">Scheduled pickup date & time<input id="reviewPickupAt" type="datetime-local" required value="${localValue}" step="60"><small id="pickupScheduleWarning" class="registrar-validation-note" role="status">Friday–Sunday dates and times outside 8:00 AM–before 5:00 PM are unavailable.</small></label><label class="form-label">Pickup instructions (optional)<textarea id="reviewPickupNote" rows="2" maxlength="500" placeholder="e.g. Bring a valid ID. Claim at Registrar Window 2."></textarea></label>${button(canReschedule?'Confirm new pickup schedule':'Confirm pickup schedule','schedule-pickup','primary',`data-id="${escapeHtml(r.public_id)}"`)}`:''}
+      ${canSchedule?`<h3>${canReschedule?'Reschedule document collection':'Schedule document collection'}</h3><p class="panel-subtitle">The registrar chooses when documents can be picked up. The requested Date Needed is a preference, not a guaranteed pickup date.</p><p class="pickup-cutoff-note" role="note">${PICKUP_CUTOFF_NOTE} ${REGISTRAR_HOURS_NOTE} Choose a Monday–Thursday appointment from 8:00 AM and before 5:00 PM (Philippine time).</p><label class="form-label">Scheduled pickup date & time<input id="reviewPickupAt" type="datetime-local" required value="${localValue}" step="60" min="${manilaToday()}T08:00" max="${pickupDateLimit()}T16:59"><small id="pickupScheduleWarning" class="registrar-validation-note" role="status">Friday–Sunday, non-working holidays and times outside 8:00 AM–before 5:00 PM are unavailable.</small></label><details id="pickupCalendarPanel" class="pickup-calendar-panel"><summary>${icon('calendar')} Open holiday calendar</summary><div id="pickupCalendarContent" class="needed-calendar">${pickupCalendarMarkup(localValue)}</div></details><label class="form-label">Pickup instructions (optional)<textarea id="reviewPickupNote" rows="2" maxlength="500" placeholder="e.g. Bring a valid ID. Claim at Registrar Window 2."></textarea></label>${button(canReschedule?'Confirm new pickup schedule':'Confirm pickup schedule','schedule-pickup','primary',`data-id="${escapeHtml(r.public_id)}"`)}`:''}
       ${canClaim?`<h3>Confirm actual collection</h3><p class="panel-subtitle">Pickup is scheduled for <strong>${r.pickup_at?datetime(r.pickup_at):'not recorded (legacy)'}</strong>. Only confirm after the requester has actually received every document.</p>${button('Mark as Claimed','mark-claimed','primary',`data-id="${escapeHtml(r.public_id)}"`)}`:''}
       ${closed?`<div class="tip-box">${icon('shield')}<span>This request is finalized. Its history is preserved in SQLite.</span></div>`:''}
     </div></div>`;
@@ -737,7 +978,7 @@ function renderStaffRows() {
     const docs=documentList(r);
     return `<tr role="row"><td role="cell" class="main-cell staff-id-cell" data-label="${header}"><div class="staff-id-line">${state.staffTab!=='all'?`<span class="rank-number" title="${arrival?'Arrival':'Rank'}">${arrival?r.arrival_number:i+1}</span>`:''}<span>${escapeHtml(r.public_id)}</span></div></td>
       <td role="cell" class="staff-person-cell" data-label="Requester / documents"><div class="staff-person-line"><strong>${escapeHtml(r.requester_name)}</strong><span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></div><div class="staff-document-line"><span class="staff-doc-preview">${escapeHtml(docs[0]||'—')}</span>${docs.length>1?`<span class="staff-doc-count">+${docs.length-1} more</span>`:''}</div></td>
-      <td role="cell" class="staff-date-cell" data-label="Date needed">${dayLabel(r.deadline)}</td><td role="cell" class="score-cell" data-label="Score">${effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—'}</td><td role="cell" class="staff-status-cell" data-label="Status">${statusBadge(effectiveStatus(r))}</td><td role="cell" class="staff-actions-cell" data-label="Actions">${nextStatusOptions(r)}</td></tr>`;
+      <td role="cell" class="staff-date-cell" data-label="Date needed">${dayLabel(r.deadline)}${holidayInline(r.deadline)}</td><td role="cell" class="score-cell" data-label="Score">${effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—'}</td><td role="cell" class="staff-status-cell" data-label="Status">${statusBadge(effectiveStatus(r))}</td><td role="cell" class="staff-actions-cell" data-label="Actions">${nextStatusOptions(r)}</td></tr>`;
   }).join('')}</tbody></table></div>`:empty('No matching requests','Try different filters. New Student and Alumni requests appear here after submission.');
 }
 function claimedPage() {
@@ -858,6 +1099,13 @@ async function executeAction(action, element) {
   if (action==='track-success' && isRequester()) {closeModal('successModal');state.requestMode='mine';navigate('requests');return;}
   if (action==='track-success') {closeModal('successModal');navigate('dashboard');setTimeout(()=>{const field=$('#homeTrackInput');if(field){field.value=state.lastSuccessId;field.closest('form').requestSubmit();}},200);return;}
   if (action==='logout') {await api('/api/auth/logout',{method:'POST'});state.user=null;resetActivity();state.adminData=null;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];state.notifications=[];state.unread=0;state.authTab='Student';return navigateWithNotice('login','You have signed out safely.','Signed out');}
+  if(action==='my-request-details') {
+    if(!isRequester())throw Error('Student/Alumni login required.');
+    const record=state.myRequests?.find(r=>r.public_id===element.dataset.id);
+    if(!record)throw Error('Request not found. Refresh and try again.');
+    $('#myRequestDetailsContent').innerHTML=myRequestDetails(record);
+    return openModal('myRequestDetailsModal');
+  }
   if(action==='request-details') {
     if(!isStaff())throw Error('Registrar access required.');
     const record=state.adminData?.requests?.find(r=>r.public_id===element.dataset.id);
@@ -870,7 +1118,7 @@ async function executeAction(action, element) {
     const id=element.dataset.id;
     const record=state.adminData?.requests?.find(r=>r.public_id===id);
     if(!record)throw Error('Request not found. Refresh and try again.');
-    state.reviewId=id;
+    state.reviewId=id;state.pickupCalendarAnchor=null;
     $('#reviewContent').innerHTML=reviewRequestHtml(record);
     return openModal('reviewModal');
   }
@@ -909,6 +1157,7 @@ async function executeAction(action, element) {
     const note=$('#reviewPickupNote')?.value||'';
     if(!pickup_at)throw Error('Choose a pickup date and time.');
     if(!registrarDayOpen(pickup_at.slice(0,10)))throw Error('The Registrar is closed Friday–Sunday. Please choose a Monday–Thursday pickup date.');
+    if(pickupHolidayClosed(pickup_at.slice(0,10)))throw Error(holidayText(holidayFor(pickup_at.slice(0,10)))+'. No pickup appointments on this date.');
     if(!registrarPickupValid(pickup_at))throw Error('Pickup must be between 8:00 AM and before 5:00 PM (Philippine time), Monday–Thursday.');
     if(!await confirmAction(`Confirm ${id} pickup schedule for ${pickup_at}?`))return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/schedule`,{method:'POST',body:{pickup_at,note}});
@@ -959,6 +1208,10 @@ document.addEventListener('click',async event=>{
   if(registrationRole){switchRegistrationRole(registrationRole.dataset.registerRole);return;}
   const authTab=event.target.closest('[data-auth-tab]');
   if(authTab){state.authTab=authTab.dataset.authTab;render();return;}
+  const pickupNav=event.target.closest('[data-pickup-nav]');
+  if(pickupNav){if(isStaff())movePickupMonth(pickupNav.dataset.pickupNav);return;}
+  const pickupDay=event.target.closest('[data-pickup-day]');
+  if(pickupDay){if(isStaff())choosePickupDay(pickupDay.dataset.pickupDay);return;}
   const neededNav=event.target.closest('[data-needed-nav]');
   if(neededNav){moveNeededMonth(neededNav.dataset.neededNav);return;}
   const neededDay=event.target.closest('[data-needed-day]');
@@ -1043,14 +1296,7 @@ document.addEventListener('input', event=>{
   if(event.target.id==='claimSearch'){state.claimSearch=event.target.value;renderClaimedRows();}
 });
 document.addEventListener('change',event=>{
-  if(event.target.id==='reviewPickupAt'){
-    const warning=$('#pickupScheduleWarning');
-    if(warning){
-      const value=event.target.value;
-      warning.textContent=!value?'Choose a pickup date and time.':!registrarDayOpen(value.slice(0,10))?'Registrar closed Friday–Sunday. Choose Monday–Thursday.':!registrarPickupValid(value)?'Outside office hours. Choose 8:00 AM to before 5:00 PM.':'Valid registrar date and time (Monday–Thursday).';
-      warning.classList.toggle('is-invalid',!registrarPickupValid(value));
-    }
-  }
+  if(event.target.id==='reviewPickupAt'){state.pickupCalendarAnchor=event.target.value.slice(0,10)||null;updatePickupWarning();redrawPickupCalendar();}
   if(event.target.id==='staffFilter'){state.filter=event.target.value;renderStaffRows();}
   if(event.target.id==='requesterFilter'){state.requesterFilter=event.target.value;renderStaffRows();}
 });
@@ -1110,3 +1356,5 @@ start();
 
 // Discard the read-only request details when the dialog closes.
 $('#staffDetailsModal')?.addEventListener('close',()=>{if(!$('#staffDetailsModal').open)$('#staffDetailsContent').replaceChildren();});
+
+$('#myRequestDetailsModal')?.addEventListener('close',()=>{if(!$('#myRequestDetailsModal').open)$('#myRequestDetailsContent').replaceChildren();});

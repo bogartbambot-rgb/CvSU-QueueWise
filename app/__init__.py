@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, time, timezone
+import json
 import hmac
 import hashlib
 import logging
@@ -27,6 +28,11 @@ from .storage import (connect, init_database, get_secret, now, verify_password, 
 
 LOGGER = logging.getLogger('queuewise')
 ROOT = Path(__file__).resolve().parent
+PH_HOLIDAYS = json.loads((ROOT / 'holidays.json').read_text(encoding='utf-8'))
+
+def pickup_holiday_closed(day: date) -> bool:
+    return PH_HOLIDAYS.get(day.isoformat(), {}).get('type') in ('regular', 'nonworking')
+
 PUBLIC_ID_RE = re.compile(r'^REQ-\d{4,}$')
 WORD_RE = re.compile(r"^[^\W\d_]+(?:['.\-][^\W\d_]+)*$", flags=re.UNICODE)
 # Supports names like Mary Jane, Dela Cruz, O'Neil, and a middle initial M.
@@ -963,6 +969,9 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
             fail(400, 'Pickup must be in the future and within 365 days.')
         if not registrar_open_day(appointment.date()):
             fail(400, 'The Registrar is closed Friday through Sunday. Choose a Monday-to-Thursday pickup date.')
+        if pickup_holiday_closed(appointment.date()):
+            holiday = PH_HOLIDAYS[appointment.date().isoformat()]
+            fail(400, f"{holiday['name']} is a national non-working holiday. Choose another pickup date.")
         if not registrar_pickup_hour(appointment):
             fail(400, 'Pickup appointments must be from 8:00 AM to before 5:00 PM (Philippine time).')
         note = ' '.join((payload.note or '').split())
