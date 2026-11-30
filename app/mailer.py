@@ -18,6 +18,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 LOGGER = logging.getLogger('queuewise.email')
+LOGGER.setLevel(logging.INFO)
 
 GMAIL_REQUIRED = ('GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN', 'GMAIL_SENDER_EMAIL')
 RESEND_REQUIRED = ('RESEND_API_KEY', 'QUEUEWISE_EMAIL_FROM')
@@ -96,6 +97,8 @@ def _send_gmail(email: str, name: str, url: str, *, reset=False) -> None:
         'https://oauth2.googleapis.com/token', data=token_data, method='POST',
         headers={'Content-Type': 'application/x-www-form-urlencoded'},
     )
+    stage = 'oauth_refresh'
+    purpose = 'password_reset' if reset else 'registration_verification'
     try:
         with urlopen(refresh_request, timeout=12) as response:
             credentials = json.load(response)
@@ -115,20 +118,48 @@ def _send_gmail(email: str, name: str, url: str, *, reset=False) -> None:
             data=payload, method='POST',
             headers={'Authorization': f'Bearer {access_token}', 'Content-Type': 'application/json'},
         )
+        stage = 'gmail_send'
         with urlopen(send_request, timeout=15) as response:
             result = json.load(response)
         if not isinstance(result, dict) or not result.get('id'):
             raise EmailDeliveryError('Gmail did not confirm delivery acceptance. Try again.')
+        LOGGER.info('QueueWise email accepted by Gmail (purpose=%s)', purpose)
     except HTTPError as exc:
-        # Never log API response bodies: they may contain emails or sensitive data.
-        LOGGER.warning('Gmail verification email failed (HTTP %s)', exc.code)
-        if exc.code in (400, 401):
+        # Read only a bounded response and log allowlisted error codes, never
+        # provider descriptions, recipients, credentials, or reset links.
+        reason = 'unknown'
+        try:
+            body = json.loads(exc.read(8192))
+            error = body.get('error') if isinstance(body, dict) else None
+            if stage == 'oauth_refresh' and isinstance(error, str) and error in {
+                'invalid_grant', 'invalid_client', 'unauthorized_client',
+                'invalid_request', 'invalid_scope', 'unsupported_grant_type',
+                'temporarily_unavailable', 'server_error'
+            }:
+                reason = error
+            elif stage == 'gmail_send' and isinstance(error, dict):
+                status = error.get('status')
+                if isinstance(status, str) and status in {
+                    'INVALID_ARGUMENT', 'UNAUTHENTICATED', 'PERMISSION_DENIED',
+                    'RESOURCE_EXHAUSTED', 'UNAVAILABLE', 'FAILED_PRECONDITION', 'INTERNAL'
+                }:
+                    reason = status
+        except (ValueError, OSError, TypeError, AttributeError):
+            pass
+        finally:
+            exc.close()
+        LOGGER.warning('QueueWise email rejected (provider=gmail purpose=%s stage=%s http=%s reason=%s)',
+                       purpose, stage, exc.code, reason)
+        if stage == 'oauth_refresh' and exc.code in (400, 401, 403):
             raise EmailDeliveryError('Gmail authorization was rejected or expired. Re-authorize the Gmail sender.') from exc
         if exc.code == 403:
             raise EmailDeliveryError('Gmail access denied. Check Gmail API, gmail.send scope, sender and quotas.') from exc
-        raise EmailDeliveryError('Google Gmail API could not send the verification email. Check Railway logs.') from exc
+        if stage == 'gmail_send' and exc.code == 400:
+            raise EmailDeliveryError('Gmail rejected the message. The administrator should check the sender and Railway email logs.') from exc
+        raise EmailDeliveryError('Google Gmail API could not send the email. Check Railway logs.') from exc
     except (URLError, TimeoutError, OSError, ValueError) as exc:
-        LOGGER.warning('Gmail verification email error (%s)', type(exc).__name__)
+        LOGGER.warning('QueueWise email error (provider=gmail purpose=%s stage=%s type=%s)',
+                       purpose, stage, type(exc).__name__)
         raise EmailDeliveryError('Gmail API is temporarily unreachable or returned an invalid response.') from exc
 
 
@@ -150,6 +181,7 @@ def _send_resend(email: str, name: str, url: str, *, reset=False) -> None:
         with urlopen(request, timeout=12) as response:
             if not 200 <= response.status < 300:
                 raise EmailDeliveryError('Resend rejected the verification message.')
+        LOGGER.info('QueueWise email accepted by Resend (purpose=%s)', 'password_reset' if reset else 'registration_verification')
     except (HTTPError, URLError, TimeoutError, OSError) as exc:
         LOGGER.warning('Resend verification email error (%s)', type(exc).__name__)
         raise EmailDeliveryError('Resend could not send the verification email. Check Railway email settings.') from exc

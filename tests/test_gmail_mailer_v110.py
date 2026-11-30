@@ -93,3 +93,29 @@ def test_account_registration_can_use_gmail_sender(monkeypatch, tmp_path):
         }, headers={'X-CSRF-Token':token})
         assert r.status_code == 201, r.text
         assert len(c.app.state.email_outbox) == 1
+
+@pytest.mark.parametrize('reset', [False, True])
+def test_safe_oauth_stage_diagnostics(monkeypatch, caplog, reset):
+    gmail_env(monkeypatch)
+    def reject(request, timeout):
+        raise HTTPError(request.full_url, 400, 'Bad Request', {}, BytesIO(b'{"error":"invalid_grant","error_description":"secret@example.com PRIVATE_TOKEN"}'))
+    monkeypatch.setattr(mailer, 'urlopen', reject)
+    send = mailer.send_password_reset_email if reset else mailer.send_verification_email
+    with pytest.raises(mailer.EmailDeliveryError, match='Re-authorize'):
+        send('student@example.com', 'Student', 'mock-token')
+    assert 'stage=oauth_refresh http=400 reason=invalid_grant' in caplog.text
+    assert ('purpose=password_reset' if reset else 'purpose=registration_verification') in caplog.text
+    assert 'PRIVATE_TOKEN' not in caplog.text and 'secret@example.com' not in caplog.text
+
+
+def test_gmail_message_rejection_is_not_reported_as_expired_oauth(monkeypatch, caplog):
+    gmail_env(monkeypatch)
+    def reject(request, timeout):
+        if request.full_url.endswith('/token'):
+            return FakeResponse({'access_token': 'access-token'})
+        raise HTTPError(request.full_url, 400, 'Bad Request', {}, BytesIO(b'{"error":{"status":"INVALID_ARGUMENT","message":"private recipient"}}'))
+    monkeypatch.setattr(mailer, 'urlopen', reject)
+    with pytest.raises(mailer.EmailDeliveryError, match='Gmail rejected the message'):
+        mailer.send_password_reset_email('student@example.com','Student','mock-token')
+    assert 'stage=gmail_send http=400 reason=INVALID_ARGUMENT' in caplog.text
+    assert 'private recipient' not in caplog.text

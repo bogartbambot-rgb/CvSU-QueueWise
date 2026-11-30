@@ -17,3 +17,19 @@ test('sorting never mutates request collection and dashboard drill-down stays sc
 test('all private request pages contain filter controls; new request form does not',()=>{const {run}=setup();for(const role of ['Student','Alumni']){run(`state.user.role='${role}';state.requestMode='mine'`);for(const expr of ['requesterDashboard()','publicRequests()',"dashboardDetailPage('tracked')","dashboardDetailPage('active')","dashboardDetailPage('completed')","dashboardDetailPage('ready')"]){const html=run(expr);for(const id of ['ownRequestSearch','ownRequestStatus','ownRequestDocument','ownRequestSort','ownRequestResults'])assert.ok(html.includes(`id="${id}"`),id);}run("state.requestMode='new'");assert.doesNotMatch(run('publicRequests()'),/id="ownRequestSearch"/);}});
 test('search and dropdown events update results only; clear restores defaults',async()=>{const {run,get,events,document}=setup();const search=get('ownRequestSearch');search.id='ownRequestSearch';search.value='REQ-0002';document.activeElement=search;for(const f of events.input)f({target:search});assert.deepEqual(ids(run),['REQ-0002']);assert.match(get('ownRequestResults').innerHTML,/REQ-0002/);assert.doesNotMatch(get('ownRequestResults').innerHTML,/REQ-0001/);assert.equal(run('workspaceEditing()'),false);const status=get('ownRequestStatus');status.id='ownRequestStatus';status.value='Pending';for(const f of events.change)await f({target:status});assert.deepEqual(ids(run),[]);await run("executeAction('clear-own-filters',{})");assert.equal(search.value,'');assert.equal(status.value,'');assert.equal(get('ownRequestSort').value,'newest');assert.equal(ids(run).length,3);});
 test('filter state isolated by account; admin and guests cannot search private rows',()=>{const {run}=setup();run("ownRequestFilters().query='REQ-0001';state.user.id=2;state.myRequests=[]");assert.equal(run('ownRequestFilters().query'),'');assert.deepEqual(ids(run),[]);run("state.user={role:'Registrar',id:1}");assert.deepEqual(ids(run),[]);run('state.user=null');assert.deepEqual(ids(run),[]);});
+test('all roles omit internal status options without hiding request records',()=>{
+  const {run}=setup();
+  run("state.myRequests.push({public_id:'REQ-0004',status:'Ready for Release',documents:['TOR']},{public_id:'REQ-0005',status:'Processed',documents:['TOR']})");
+  for(const role of ['Student','Alumni']){
+    run(`state.user.role='${role}'`);
+    const html=run('ownRequestList()');
+    const options=html.match(/<select[^>]*id="ownRequestStatus"[^>]*>(.*?)<\/select>/s)[1];
+    assert.doesNotMatch(options,/Ready for Release|Processed/);
+    assert.match(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
+    assert.ok(ids(run).includes('REQ-0004'));assert.ok(ids(run).includes('REQ-0005'));
+  }
+  run("state.user={role:'Registrar',id:1};state.adminData={stats:{pending:0,total:0,heap_valid:true,hash_buckets:0}};state.today='2026-11-30'");
+  const options=run('adminRequests()').match(/<select[^>]*id="staffFilter"[^>]*>(.*?)<\/select>/s)[1];
+  assert.doesNotMatch(options,/Ready for Release|Processed/);
+  assert.match(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
+});
