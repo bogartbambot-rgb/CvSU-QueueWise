@@ -143,9 +143,7 @@ async function api(path, options = {}) {
 // Shared foreground feedback and confirmations; native dialogs handle focus and Escape.
 const noticeQueue = [];
 let activeNotice = null;
-let pendingValidation = false;
-let lastValidationNotice = '';
-let activeValidationKey = '';
+const pendingValidationForms = new WeakSet();
 function pumpNotices() {
   const modal = $('#notificationModal');
   if (activeNotice || modal.open || !noticeQueue.length) return;
@@ -196,25 +194,34 @@ $('#notificationModal').addEventListener('close', () => {
 $('#notificationDismiss').addEventListener('click', () => dismissNotice());
 $('#notificationAccept').addEventListener('click', () => dismissNotice(true));
 document.addEventListener('close', () => queueMicrotask(pumpNotices), true);
-// Preserve native constraint validation, but present its first error consistently.
-document.addEventListener('invalid', event => {
-  if (!event.target.form || !event.target.validationMessage) return;
-  event.preventDefault();
-  if (pendingValidation) return;
-  pendingValidation = true;
-  const field = event.target;
-  queueMicrotask(() => {
-    pendingValidation = false;
-    const label = field.labels?.[0]?.textContent?.trim().replace(/\s+/g,' ') || field.name || 'Required field';
-    const message = `${label}: ${field.validationMessage}`;
-    const validationKey = `${field.form?.id || 'form'}|${field.name || field.id || label}|${message}`;
-    if (validationKey === activeValidationKey) return;
-    if (message === lastValidationNotice && (activeNotice?.message === message || noticeQueue.some(item => item.message === message))) return;
-    activeValidationKey = validationKey;
-    lastValidationNotice = message;
-    noticeQueue.push({kind:'error', title:'Check your form', message, onClose:()=>{ if(field.isConnected)field.focus(); }});
+// Native validation emits one invalid event per failing control. Batch the
+// whole form in a task (not a microtask, which may run between invalid events).
+// Reading validity does not fire further invalid events or bypass validation.
+function validationLabel(field) {
+  return field.labels?.[0]?.textContent?.trim().replace(/\s+/g,' ') || field.name || 'Required field';
+}
+function queueFormValidation(form) {
+  if (pendingValidationForms.has(form) || activeNotice?.validationForm === form ||
+      noticeQueue.some(item => item.validationForm === form)) return;
+  pendingValidationForms.add(form);
+  setTimeout(() => {
+    pendingValidationForms.delete(form);
+    if (!form.isConnected) return;
+    const fields = Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid);
+    if (!fields.length) return;
+    const messages = [...new Set(fields.map(field => `${validationLabel(field)}: ${field.validationMessage}`))];
+    if (activeNotice?.validationForm === form || noticeQueue.some(item => item.validationForm === form)) return;
+    noticeQueue.push({kind:'error', title:'Check your form',
+      message:messages.join('\n\n'), validationForm:form,
+      onClose:()=>{const first=fields.find(field=>field.isConnected && !field.validity.valid); if(first)first.focus();}});
     pumpNotices();
-  });
+  }, 0);
+}
+document.addEventListener('invalid', event => {
+  const field=event.target;
+  if (!field.form || !field.validationMessage) return;
+  event.preventDefault();
+  queueFormValidation(field.form);
 }, true);
 function openModal(id) { const modal = document.getElementById(id); if (modal && !modal.open) modal.showModal(); }
 function closeModal(id) { const modal = document.getElementById(id); if (modal?.open) modal.close(); }
@@ -1693,7 +1700,6 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('error',event=>{if(event.target.classList?.contains('account-photo'))event.target.remove();},true);
 document.addEventListener('input', event=>{
-  if (activeValidationKey) { activeValidationKey=''; lastValidationNotice=''; }
   if(event.target.id==='ownRequestSearch'&&isRequester()){ownRequestFilters(ownRequestScope()).query=event.target.value;updateOwnRequestResults();return;}
   if(event.target.id==='staffSearch'){state.search=event.target.value;renderStaffRows();}
   if(event.target.id==='claimSearch'){state.claimSearch=event.target.value;renderClaimedRows();}

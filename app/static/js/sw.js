@@ -1,5 +1,5 @@
 /* Only static files and a generic offline screen are cached. Never cache API/private data. */
-const CACHE = 'queuewise-shell-v1126-ui16-email-diagnostics';
+const CACHE = 'queuewise-shell-v1126-ui17-combined-validation';
 const SHELL = [
   '/',
   '/offline',
