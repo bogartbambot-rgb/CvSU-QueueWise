@@ -1,5 +1,5 @@
 /* Only static files and a generic offline screen are cached. Never cache API/private data. */
-const CACHE = 'queuewise-shell-v1126-ui2';
+const CACHE = 'queuewise-shell-v1126-ui4-modal';
 const SHELL = [
   '/',
   '/offline',

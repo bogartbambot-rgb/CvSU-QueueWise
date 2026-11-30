@@ -35,13 +35,68 @@ async function api(path, options = {}) {
   if (data.csrf_token) state.csrf = data.csrf_token;
   return data;
 }
-function toast(message, error=false) {
-  const node = document.createElement('div');
-  node.className = `toast${error ? ' error' : ''}`;
-  node.innerHTML = `${icon(error?'info':'check')}<span>${escapeHtml(message)}</span>`;
-  $('#toastArea').append(node);
-  setTimeout(()=>node.remove(), 4800);
+// Shared foreground feedback and confirmations; native dialogs handle focus and Escape.
+const noticeQueue = [];
+let activeNotice = null;
+let pendingValidation = false;
+function pumpNotices() {
+  const modal = $('#notificationModal');
+  if (activeNotice || modal.open || !noticeQueue.length) return;
+  // Background activity never interrupts a form or another workflow dialog.
+  const index = noticeQueue.findIndex(item => !item.background);
+  if (index < 0 && (document.querySelector('dialog[open]') || document.hidden)) return;
+  activeNotice = noticeQueue.splice(index < 0 ? 0 : index, 1)[0];
+  const item = activeNotice;
+  modal.dataset.kind = item.kind;
+  $('#notificationIcon').innerHTML = icon({success:'check',error:'info',warning:'info',info:'bell'}[item.kind]);
+  $('#notificationTitle').textContent = item.title;
+  $('#notificationMessage').textContent = item.message;
+  $('#notificationDismiss').textContent = item.confirm ? 'Cancel' : item.inbox ? 'Dismiss' : 'OK';
+  $('#notificationAccept').hidden = !item.confirm && !item.inbox;
+  $('#notificationAccept').textContent = item.inbox ? 'View notifications' : 'Confirm';
+  modal.returnValue = '';
+  modal.showModal();
+  $('#notificationDismiss').focus();
 }
+function notify(message, error=false, title='', kind='') {
+  noticeQueue.push({message:String(message), title:title || (error ? 'Unable to continue' : 'Success'), kind:kind || (error?'error':'success')});
+  pumpNotices();
+}
+function confirmAction(message, title='Confirm action') {
+  return new Promise(resolve => {
+    noticeQueue.push({message, title, kind:'warning', confirm:true, resolve});
+    pumpNotices();
+  });
+}
+function dismissNotice(accepted=false) {
+  if ($('#notificationModal').open) $('#notificationModal').close(accepted?'accept':'dismiss');
+}
+$('#notificationModal').addEventListener('close', () => {
+  const item = activeNotice;
+  activeNotice = null;
+  const accepted = $('#notificationModal').returnValue === 'accept';
+  item?.resolve?.(accepted);
+  if (accepted && item?.inbox) navigate('notifications');
+  item?.onClose?.();
+  pumpNotices();
+});
+$('#notificationDismiss').addEventListener('click', () => dismissNotice());
+$('#notificationAccept').addEventListener('click', () => dismissNotice(true));
+document.addEventListener('close', () => queueMicrotask(pumpNotices), true);
+// Preserve native constraint validation, but present its first error consistently.
+document.addEventListener('invalid', event => {
+  if (!event.target.form || !event.target.validationMessage) return;
+  event.preventDefault();
+  if (pendingValidation) return;
+  pendingValidation = true;
+  const field = event.target;
+  queueMicrotask(() => {
+    pendingValidation = false;
+    const label = field.labels?.[0]?.textContent?.trim().replace(/\s+/g,' ') || field.name || 'Required field';
+    noticeQueue.push({kind:'error', title:'Check your form', message:`${label}: ${field.validationMessage}`, onClose:()=>{if(field.isConnected)field.focus();}});
+    pumpNotices();
+  });
+}, true);
 function openModal(id) { const modal = document.getElementById(id); if (modal && !modal.open) modal.showModal(); }
 function closeModal(id) { const modal = document.getElementById(id); if (modal?.open) modal.close(); }
 function applyThemeDom(actual) {
@@ -102,7 +157,7 @@ function updateInstallUI() {
 }
 async function installApp() {
   if (state.isInstalled || window.matchMedia?.('(display-mode: standalone)').matches) {
-    toast('QueueWise is already running as an installed app.');
+    notify('QueueWise is already running as an installed app.');
     return;
   }
   if (!state.installPrompt) { openModal('installModal'); return; }
@@ -111,8 +166,8 @@ async function installApp() {
   try {
     await prompt.prompt();
     const result = await prompt.userChoice;
-    if (result.outcome === 'accepted') toast('Installation accepted. Follow your browser to finish setup.');
-    else toast('You can install QueueWise later from the browser menu.');
+    if (result.outcome === 'accepted') notify('Installation accepted. Follow your browser to finish setup.');
+    else notify('You can install QueueWise later from the browser menu.');
   } catch { openModal('installModal'); }
 }
 function pageHeading(title, subtitle, actions = '') { return `<div class="page-heading"><div><h1>${title}</h1><p>${subtitle}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</div>`; }
@@ -136,13 +191,60 @@ async function loadPublicTracked() {
   const results = await Promise.all(ids.map(async id => { try { return await api(`/api/track/${encodeURIComponent(id)}`); } catch { return null; } }));
   state.publicTracked = results.filter(Boolean);
 }
+let activityOwner = '', activitySeen = new Set(), activityPollBusy = false;
+const activityIdentity = () => state.user ? `${state.user.role}:${state.user.id}` : '';
+function observeActivity(feed, owner=activityIdentity()) {
+  if (!owner || owner !== activityIdentity()) return;
+  const staff = isStaff();
+  const key = n => staff ? String(n.id) : JSON.stringify([n.public_id,n.created_at]);
+  const records = feed.notifications || [];
+  if (activityOwner !== owner) {
+    activityOwner = owner;
+    activitySeen = new Set(records.map(key));
+    return;
+  }
+  const fresh = records.filter(n=>!activitySeen.has(key(n)));
+  records.forEach(n=>activitySeen.add(key(n)));
+  // Retain a bounded recent window, avoiding a growing session cache.
+  if (activitySeen.size > 1000) activitySeen = new Set(records.map(key));
+  const external = fresh.filter(n=>staff ? ['New document request','Request cancelled','Reschedule requested','Missed pickup'].includes(n.title) : !['Pending','Cancelled','Reschedule Requested'].includes(n.status));
+  if (!external.length) return;
+  const message = external.slice().reverse().map(n=>`${staff?n.title:`${n.public_id} · ${n.status}`}\n${n.message}`).join('\n\n');
+  noticeQueue.push({kind:'info',title:external.length===1?'New request update':`${external.length} new request updates`,message,background:true,inbox:true,owner});
+  pumpNotices();
+}
+function resetActivity() {
+  activityOwner='';activitySeen.clear();
+  for(let i=noticeQueue.length-1;i>=0;i--)if(noticeQueue[i].background)noticeQueue.splice(i,1);
+}
+async function pollActivity() {
+  const owner=activityIdentity();
+  if(!owner || document.hidden || activityPollBusy) return;
+  activityPollBusy=true;
+  try {
+    const feed=await api(isStaff()?'/api/admin/notifications':'/api/my/notifications');
+    if(owner!==activityIdentity())return;
+    state.notifications=feed.notifications;
+    state.unread=isStaff()?feed.unread:feed.notifications.length;
+    const badge=$('#navBadge');badge.textContent=String(state.unread>99?'99+':state.unread);badge.classList.toggle('hidden',!state.unread);
+    if(state.view==='notifications' && !document.querySelector('dialog[open]')) $('#page').innerHTML=notificationsPage();
+    observeActivity(feed,owner);
+  } catch { /* Foreground requests already report errors; silent retry on next poll. */ }
+  finally {activityPollBusy=false;}
+}
 async function loadRequester() {
+  const owner=activityIdentity();
   const [own, feed] = await Promise.all([api('/api/my/requests'), api('/api/my/notifications')]);
+  if(owner!==activityIdentity())return;
   state.myRequests=own.requests; state.notifications=feed.notifications; state.unread=feed.notifications.length;
+  observeActivity(feed);
 }
 async function loadAdmin() {
+  const owner=activityIdentity();
   const [data, feed] = await Promise.all([api('/api/admin/requests'),api('/api/admin/notifications')]);
+  if(owner!==activityIdentity())return;
   state.adminData = data; state.notifications = feed.notifications; state.unread = feed.unread;
+  observeActivity(feed);
 }
 function updateChrome() {
   const names = {tracked:'My Tracked Requests',active:'Active Requests',completed:'Completed Requests',portal:'Online Portal',ready:'Ready to Collect',dashboard:'Dashboard',requests:'Document Request',claimed:'Claimed / Released',notifications:'Notifications',profile:'Profile',login:'Sign in',register:'Create account','verify-email':'Verify email'};
@@ -180,6 +282,11 @@ function navigate(view) {
   if (location.hash !== `#${v}`) location.hash=v;
   else render();
 }
+async function navigateWithNotice(view,message,title='Success') {
+  if (location.hash !== `#${view}`) history.pushState(null,'',`#${view}`);
+  await render();
+  notify(message,false,title);
+}
 async function render() {
   const requested = location.hash.replace(/^#/,'').split('?')[0];
   const view = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email',...detailViews].includes(requested)?requested:'dashboard';
@@ -197,8 +304,11 @@ async function render() {
     if (isRequester() && ['dashboard','requests','notifications','profile',...detailViews].includes(view)) await loadRequester();
     if (!state.user && ['dashboard','requests','notifications',...detailViews].includes(view)) await loadPublicTracked();
     if (isStaff() && view==='notifications') {
+      const owner=activityIdentity();
       const feed = await api('/api/admin/notifications');
+      if(owner!==activityIdentity() || ticket!==state.renderToken)return;
       state.notifications = feed.notifications; state.unread = feed.unread;
+      observeActivity(feed);
     }
     if (ticket!==state.renderToken) return;
     const html = view==='login' ? loginPage() : view==='register' ? registerPage() : view==='verify-email' ? verifyEmailPage() : view==='dashboard' ? (isStaff()?adminDashboard():isRequester()?requesterDashboard():marketingLandingPage())
@@ -220,7 +330,7 @@ async function render() {
   } catch (error) {
     if (ticket!==state.renderToken) return;
     target.innerHTML = empty('Unable to load this page',escapeHtml(error.message),button('Try again','refresh','primary'));
-    toast(error.message,true);
+    notify(error.message,true);
   }
 }
 function authFrame(formHtml, register=false) {
@@ -464,9 +574,9 @@ function chooseNeededDate(day){
   const today=state.today || dateKey(new Date());
   const max=new Date(parseCalendarDate(today)); max.setFullYear(max.getFullYear()+3);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'') || day<today || day>dateKey(max)) {
-    toast('Choose today or a future date within three years.',true);return;
+    notify('Choose today or a future date within three years.',true);return;
   }
-  if(!registrarDayOpen(day)){toast('The Registrar is closed Friday–Sunday. Please choose Monday–Thursday.',true);return;}
+  if(!registrarDayOpen(day)){notify('The Registrar is closed Friday–Sunday. Please choose Monday–Thursday.',true);return;}
   state.selectedCalendarDay=day;
   state.calendarAnchor=day;
   redrawNeededPicker();
@@ -475,14 +585,14 @@ function applyNeededDate(){
   const day=state.selectedCalendarDay;
   const today=state.today || dateKey(new Date());
   const max=new Date(parseCalendarDate(today));max.setFullYear(max.getFullYear()+3);
-  if(!day || day<today || day>dateKey(max)){toast('Choose a valid date first.',true);return;}
-  if(!registrarDayOpen(day)){toast('The Registrar is closed Friday–Sunday. Choose Monday–Thursday.',true);return;}
+  if(!day || day<today || day>dateKey(max)){notify('Choose a valid date first.',true);return;}
+  if(!registrarDayOpen(day)){notify('The Registrar is closed Friday–Sunday. Choose Monday–Thursday.',true);return;}
   state.requestDate=day;state.pickerOpen=false;
   const input=$('#dateNeededValue'), label=$('#dateNeededLabel');
   if(input)input.value=day;
   if(label)label.textContent=dayLabel(day);
   redrawNeededPicker();
-  toast(`Date Needed: ${dayLabel(day)}. You can now submit your request.`);
+  notify(`Date Needed: ${dayLabel(day)}. You can now submit your request.`,false,'Date selected','info');
 }
 function myRequestsTable(items) {
   if(!items?.length) return empty('No requests yet','Create a request for one or more documents to see them here.',button('New request','new-request','primary'));
@@ -563,10 +673,28 @@ function renderTrackCard(data) {
 }
 function adminRequests() {
   const stats=state.adminData.stats;
-  return pageHeading('Document requests','View students and alumni, process documents, and confirm that documents have been received.',`${button(`${icon('refresh')} Refresh`,'refresh','outline')}${button(`${icon('plus')} Load sample data`,'seed','light')}${button(`${icon('check')} Process next`,'process-next','primary',stats.pending?'':'disabled')}`)+`<div class="top-tools"><div class="tab-bar" role="tablist"><button type="button" data-staff-tab="all" class="${state.staffTab==='all'?'active':''}">All requests</button><button type="button" data-staff-tab="priority" class="${state.staffTab==='priority'?'active':''}">Priority ranking</button><button type="button" data-staff-tab="arrival" class="${state.staffTab==='arrival'?'active':''}">FIFO arrivals</button></div></div><div class="filters"><input class="filter-input" id="staffSearch" placeholder="Search ID, name, document…" value="${escapeHtml(state.search)}" aria-label="Filter requests"><select class="filter-select" id="requesterFilter" aria-label="Filter requester type">${['All','Student','Alumni','Not specified'].map(t=>`<option value="${t}" ${state.requesterFilter===t?'selected':''}>${t==='All'?'All requester types':t}</option>`).join('')}</select><select class="filter-select" id="staffFilter" aria-label="Filter status">${['All','Pending','Processing','Awaiting Approval','Ready for Release','Pickup Scheduled','Processed','Claimed','Missed Pickup','Reschedule Requested','Declined','Cancelled'].map(s=>`<option value="${s}" ${state.filter===s?'selected':''}>${s==='All'?'All statuses':s}</option>`).join('')}</select></div><section class="panel"><div class="panel-header"><div><h2 id="tableHeading">${state.staffTab==='priority'?'Priority ranking':state.staffTab==='arrival'?'FIFO arrival history':'All document requests'}</h2><p id="tableDescription">${state.staffTab==='priority'?'Highest score first, with deadline and arrival tie-breakers.':state.staffTab==='arrival'?'Original arrival order, including claimed requests.':'Staff can update progress and confirm pickup when documents are ready.'}</p></div><span class="badge status-info" id="recordCount">${stats.total} records</span></div><div id="staffTable"></div></section><div class="queue-summary"><span class="online-pip"></span><span>Scores refreshed on <strong>${todayLabel()}</strong></span><span>•</span><span>Min-heap verified: <strong>${stats.heap_valid?'Yes':'No'}</strong></span><span>•</span><span>Hash buckets: <strong>${stats.hash_buckets}</strong></span></div>`;
+  return pageHeading('Document requests','View students and alumni, process documents, and confirm that documents have been received.',`${button(`${icon('refresh')} Refresh`,'refresh','outline')}${button(`${icon('plus')} Load sample data`,'seed','light')}${button(`${icon('check')} Process next`,'process-next','primary',stats.pending?'':'disabled')}`)+`<div class="top-tools"><div class="tab-bar" role="tablist"><button type="button" data-staff-tab="all" class="${state.staffTab==='all'?'active':''}">All requests</button><button type="button" data-staff-tab="priority" class="${state.staffTab==='priority'?'active':''}">Priority ranking</button><button type="button" data-staff-tab="arrival" class="${state.staffTab==='arrival'?'active':''}">FIFO arrivals</button></div></div><div class="filters"><input class="filter-input" id="staffSearch" placeholder="Search ID, name, document…" value="${escapeHtml(state.search)}" aria-label="Filter requests"><select class="filter-select" id="requesterFilter" aria-label="Filter requester type">${['All','Student','Alumni','Not specified'].map(t=>`<option value="${t}" ${state.requesterFilter===t?'selected':''}>${t==='All'?'All requester types':t}</option>`).join('')}</select><select class="filter-select" id="staffFilter" aria-label="Filter status">${['All','Pending','Processing','Awaiting Approval','Ready for Release','Pickup Scheduled','Processed','Claimed','Missed Pickup','Reschedule Requested','Declined','Cancelled'].map(s=>`<option value="${s}" ${state.filter===s?'selected':''}>${s==='All'?'All statuses':s}</option>`).join('')}</select></div><section class="panel staff-requests-panel"><div class="panel-header"><div><h2 id="tableHeading">${state.staffTab==='priority'?'Priority ranking':state.staffTab==='arrival'?'FIFO arrival history':'All document requests'}</h2><p id="tableDescription">${state.staffTab==='priority'?'Highest score first, with deadline and arrival tie-breakers.':state.staffTab==='arrival'?'Original arrival order, including claimed requests.':'Staff can update progress and confirm pickup when documents are ready.'}</p></div><span class="badge status-info" id="recordCount">${stats.total} records</span></div><div class="staff-table-guide"><span>${icon('info')} Details</span><span>${icon('eye')} Review / update</span></div><div id="staffTable"></div></section><div class="queue-summary"><span class="online-pip"></span><span>Scores refreshed on <strong>${todayLabel()}</strong></span><span>•</span><span>Min-heap verified: <strong>${stats.heap_valid?'Yes':'No'}</strong></span><span>•</span><span>Hash buckets: <strong>${stats.hash_buckets}</strong></span></div>`;
+}
+function staffRowAction(r, action, symbol, label) {
+  const name=`${label} ${r.public_id}`;
+  return `<button class="staff-row-icon" type="button" data-action="${action}" data-id="${escapeHtml(r.public_id)}" aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}" aria-haspopup="dialog">${icon(symbol)}</button>`;
 }
 function nextStatusOptions(r) {
-  return `<button class="button outline sm" type="button" data-action="review-request" data-id="${escapeHtml(r.public_id)}">${icon('eye')} Review</button>`;
+  return `<div class="staff-row-actions">${staffRowAction(r,'request-details','info','View details for')}${staffRowAction(r,'review-request','eye','Review')}</div>`;
+}
+function staffRequestDetails(r) {
+  const field=(label,value,wide=false)=>`<div class="staff-detail-field${wide?' staff-detail-wide':''}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<div class="staff-detail-identity"><div><span class="eyebrow">${escapeHtml(r.public_id)}</span><h3>${escapeHtml(r.requester_name)}</h3></div>${statusBadge(effectiveStatus(r))}</div>
+    <dl class="staff-detail-grid">
+      ${field('Arrival number',escapeHtml(r.arrival_number??'—'))}
+      ${field('Requester type',escapeHtml(requesterLabel(r)))}
+      ${field('Requested documents',`<div class="doc-chip-list">${documentsMarkup(r)||'—'}</div>`,true)}
+      ${field('Purpose',escapeHtml(r.purpose||'Not stated'),true)}
+      ${field('Date Needed / Reason',`<strong>${dayLabel(r.deadline)}</strong><p>${escapeHtml(r.date_reason||'Legacy: no reason')}</p>`,true)}
+      ${field('Pickup schedule',r.pickup_at?datetime(r.pickup_at):'Not scheduled')}
+      ${field('Score',effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—')}
+      ${r.pickup_note?field('Pickup instructions',escapeHtml(r.pickup_note),true):''}
+    </dl><div class="staff-detail-footer"><button type="button" class="button outline" data-close="staffDetailsModal">Close</button></div>`;
 }
 function reviewRequestHtml(r) {
   const status=effectiveStatus(r);
@@ -604,8 +732,13 @@ function renderStaffRows() {
     (!term||[r.public_id,r.requester_name,...documentList(r),r.category,requesterLabel(r)].some(x=>String(x).toLowerCase().includes(term))));
   $('#recordCount').textContent=`${rows.length} record${rows.length===1?'':'s'}`;
   const rank=state.staffTab==='priority', arrival=state.staffTab==='arrival';
-  const header=rank?'Rank':arrival?'Arrival':'Request ID';
-  container.innerHTML=rows.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>${header}</th>${state.staffTab!=='all'?'<th>Request ID</th>':''}<th>Requester / Documents</th><th>Type</th><th>Date Needed / Reason</th><th>Pickup Schedule</th><th>Score</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="main-cell">${state.staffTab==='all'?escapeHtml(r.public_id):`<span class="rank-number">${arrival?r.arrival_number:i+1}</span>`}</td>${state.staffTab!=='all'?`<td class="main-cell">${escapeHtml(r.public_id)}</td>`:''}<td class="main-cell">${escapeHtml(r.requester_name)}<div class="doc-chip-list">${documentsMarkup(r)}</div></td><td><span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></td><td>${dayLabel(r.deadline)}<span class="sub-cell wrap-cell">${escapeHtml(r.date_reason||'Legacy: no reason')}</span></td><td>${r.pickup_at?datetime(r.pickup_at):'<span class="muted-final">Not scheduled</span>'}</td><td class="score-cell">${effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—'}</td><td>${statusBadge(effectiveStatus(r))}</td><td>${nextStatusOptions(r)}</td></tr>`).join('')}</tbody></table></div>`:empty('No matching requests','Try different filters. New Student and Alumni requests appear here after submission.');
+  const header=rank?'Rank / ID':arrival?'Arrival / ID':'Request ID';
+  container.innerHTML=rows.length?`<div class="table-wrap staff-compact-wrap"><table class="data-table staff-compact-table" role="table" aria-labelledby="tableHeading"><colgroup><col class="staff-col-id"><col class="staff-col-person"><col class="staff-col-date"><col class="staff-col-score"><col class="staff-col-status"><col class="staff-col-actions"></colgroup><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${header}</th><th scope="col" role="columnheader">Requester / documents</th><th scope="col" role="columnheader">Date needed</th><th scope="col" role="columnheader">Score</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Actions</th></tr></thead><tbody role="rowgroup">${rows.map((r,i)=>{
+    const docs=documentList(r);
+    return `<tr role="row"><td role="cell" class="main-cell staff-id-cell" data-label="${header}"><div class="staff-id-line">${state.staffTab!=='all'?`<span class="rank-number" title="${arrival?'Arrival':'Rank'}">${arrival?r.arrival_number:i+1}</span>`:''}<span>${escapeHtml(r.public_id)}</span></div></td>
+      <td role="cell" class="staff-person-cell" data-label="Requester / documents"><div class="staff-person-line"><strong>${escapeHtml(r.requester_name)}</strong><span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></div><div class="staff-document-line"><span class="staff-doc-preview">${escapeHtml(docs[0]||'—')}</span>${docs.length>1?`<span class="staff-doc-count">+${docs.length-1} more</span>`:''}</div></td>
+      <td role="cell" class="staff-date-cell" data-label="Date needed">${dayLabel(r.deadline)}</td><td role="cell" class="score-cell" data-label="Score">${effectiveStatus(r)==='Pending'?Number(r.priority_score).toFixed(2):'—'}</td><td role="cell" class="staff-status-cell" data-label="Status">${statusBadge(effectiveStatus(r))}</td><td role="cell" class="staff-actions-cell" data-label="Actions">${nextStatusOptions(r)}</td></tr>`;
+  }).join('')}</tbody></table></div>`:empty('No matching requests','Try different filters. New Student and Alumni requests appear here after submission.');
 }
 function claimedPage() {
   const stats=state.adminData.stats;
@@ -641,29 +774,29 @@ function renderHelp() {
 }
 async function track(id) {
   const value=id.trim().toUpperCase();
-  if (!/^REQ-\d{4,}$/.test(value)) { toast('Enter a valid request ID, such as REQ-0001.',true); return; }
+  if (!/^REQ-\d{4,}$/.test(value)) { notify('Enter a valid request ID, such as REQ-0001.',true); return; }
   const data=await api(`/api/track/${encodeURIComponent(value)}`);
   saveTracked(value);
   state.trackedResult=data;
   const node=$('#inlineTrackResult');
   if(node) node.innerHTML=renderTrackCard(data);
   if (isDetailView(state.view) && !isRequester()) state.publicTracked=[data,...state.publicTracked.filter(item=>item.request.id!==value)];
-  toast(`${value} is currently ${data.request.status}.`);
+  notify(`${value} is currently ${data.request.status}.`,false,'Request status','info');
 }
 async function submitRequest(form) {
   if(state.busy)return;
   const formData=new FormData(form);
   const data=Object.fromEntries(formData);
   const documentTypes=formData.getAll('document_types').map(String);
-  if (!documentTypes.length || documentTypes.length>5) {toast('Select one to five documents.',true);return;}
+  if (!documentTypes.length || documentTypes.length>5) {notify('Select one to five documents.',true);return;}
   data.document_types=documentTypes;
   data.document_type=documentTypes[0];
   if (isRequester() && (!/^\d{4}-\d{2}-\d{2}$/.test(data.deadline||'') || data.deadline < state.today)) {
-    toast('Choose a valid Date Needed in your document request form before submitting.',true);
+    notify('Choose a valid Date Needed in your document request form before submitting.',true);
     return;
   }
   if (!registrarDayOpen(data.deadline)) {
-    toast('Cannot submit: The Registrar is closed Friday–Sunday. Choose a Monday–Thursday Date Needed.',true);
+    notify('Cannot submit: The Registrar is closed Friday–Sunday. Choose a Monday–Thursday Date Needed.',true);
     return;
   }
   state.busy=true;
@@ -674,17 +807,18 @@ async function submitRequest(form) {
     state.lastSuccessId=id;
     saveTracked(id);
     state.requestDate=''; state.requestDraft=null; state.pickerOpen=false;
-    if (isRequester()) {await loadRequester();state.requestMode='mine';}
+    if (isRequester()) state.requestMode='mine';
     $('#successId').textContent=id;
     form.reset();
     openModal('successModal');
-  } catch(error) { toast(error.message,true); }
+    if (isRequester()) {try {await loadRequester();} catch {notify('Your request was submitted. Refresh My Requests to see the latest status.',false,'Request saved','info');}}
+  } catch(error) { notify(error.message,true); }
   finally { state.busy=false; if(submit)submit.disabled=false; }
 }
-async function refreshCurrent() {
+async function refreshCurrent(showNotice=true) {
   state.adminData=null;
   await render();
-  toast('Workspace is up to date.');
+  if (showNotice) notify('Workspace is up to date.',false,'Workspace refreshed','info');
 }
 async function executeAction(action, element) {
   if (action==='view-missed' || action==='view-reschedules') {if(!isStaff())throw Error('Registrar login required.');state.staffTab='all';state.filter=action==='view-missed'?'Missed Pickup':'Reschedule Requested';return navigate('requests');}
@@ -703,7 +837,7 @@ async function executeAction(action, element) {
   if (action==='go-dashboard') return navigate('dashboard');
   if (action==='focus-features') {$('#qwFeatures')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
   if (action==='close-login') {closeModal('loginModal');return navigate('dashboard');}
-  if (action==='forgot-password') {toast('Password recovery is not configured in this prototype. Contact the registrar administrator for assistance.',true);return;}
+  if (action==='forgot-password') {notify('Password recovery is not configured in this prototype. Contact the registrar administrator for assistance.',true);return;}
   if (action==='privacy') {return openModal('privacyModal');}
   if (action==='toggle-auth-password') {const field=document.getElementById(element.dataset.target);if(field){field.type=field.type==='password'?'text':'password';element.setAttribute('aria-label',field.type==='password'?'Show password':'Hide password');}return;}
   if (action==='open-dashboard-card') {const detail=element.dataset.detail;if(!detailViews.includes(detail)) throw Error('Unknown dashboard section.');return navigate(detail);}
@@ -720,10 +854,17 @@ async function executeAction(action, element) {
   if (action==='refresh') return refreshCurrent();
   if (action==='focus-track') { navigate('dashboard'); setTimeout(()=>$('#homeTrackInput')?.focus(),150);return; }
   if (action==='quick-track') { const id=element.dataset.id;await track(id);navigate('requests');return; }
-  if (action==='copy-success') { try { await navigator.clipboard.writeText(state.lastSuccessId||'');toast('Reference ID copied.'); } catch {toast('Please copy the reference ID manually.',true);} return; }
+  if (action==='copy-success') { try { await navigator.clipboard.writeText(state.lastSuccessId||'');notify('Reference ID copied.',false,'Copied to clipboard'); } catch {notify('Please copy the reference ID manually.',true);} return; }
   if (action==='track-success' && isRequester()) {closeModal('successModal');state.requestMode='mine';navigate('requests');return;}
   if (action==='track-success') {closeModal('successModal');navigate('dashboard');setTimeout(()=>{const field=$('#homeTrackInput');if(field){field.value=state.lastSuccessId;field.closest('form').requestSubmit();}},200);return;}
-  if (action==='logout') {await api('/api/auth/logout',{method:'POST'});state.user=null;state.adminData=null;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];state.notifications=[];state.unread=0;state.authTab='Student';toast('You have signed out safely.');return navigate('login');}
+  if (action==='logout') {await api('/api/auth/logout',{method:'POST'});state.user=null;resetActivity();state.adminData=null;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];state.notifications=[];state.unread=0;state.authTab='Student';return navigateWithNotice('login','You have signed out safely.','Signed out');}
+  if(action==='request-details') {
+    if(!isStaff())throw Error('Registrar access required.');
+    const record=state.adminData?.requests?.find(r=>r.public_id===element.dataset.id);
+    if(!record)throw Error('Request not found. Refresh and try again.');
+    $('#staffDetailsContent').innerHTML=staffRequestDetails(record);
+    return openModal('staffDetailsModal');
+  }
   if(action==='review-request') {
     if(!isStaff())throw Error('Registrar access required.');
     const id=element.dataset.id;
@@ -757,9 +898,9 @@ async function executeAction(action, element) {
     const decision=action==='approve-request'?'approve':'decline';
     const reason=$('#reviewDeclineReason')?.value?.trim()||'';
     if(decision==='decline'&&reason.length<10)throw Error('Provide a decline reason of at least ten characters.');
-    if(!confirm(decision==='approve'?`Approve ${id} for preparation?`:`Decline ${id} and notify the requester of the reason?`))return;
+    if(!await confirmAction(decision==='approve'?`Approve ${id} for preparation?`:`Decline ${id} and notify the requester of the reason?`))return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/decision`,{method:'POST',body:{decision,reason:decision==='decline'?reason:null}});
-    closeModal('reviewModal');toast(response.message);return refreshCurrent();
+    closeModal('reviewModal');notify(response.message);return refreshCurrent(false);
   }
   if(action==='schedule-pickup') {
     if(!isStaff())throw Error('Registrar access required.');
@@ -769,42 +910,42 @@ async function executeAction(action, element) {
     if(!pickup_at)throw Error('Choose a pickup date and time.');
     if(!registrarDayOpen(pickup_at.slice(0,10)))throw Error('The Registrar is closed Friday–Sunday. Please choose a Monday–Thursday pickup date.');
     if(!registrarPickupValid(pickup_at))throw Error('Pickup must be between 8:00 AM and before 5:00 PM (Philippine time), Monday–Thursday.');
-    if(!confirm(`Confirm ${id} pickup schedule for ${pickup_at}?`))return;
+    if(!await confirmAction(`Confirm ${id} pickup schedule for ${pickup_at}?`))return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/schedule`,{method:'POST',body:{pickup_at,note}});
-    closeModal('reviewModal');toast(response.message);return refreshCurrent();
+    closeModal('reviewModal');notify(response.message);return refreshCurrent(false);
   }
   if (action==='process-next') {
-    if(!confirm('Process the highest-priority pending request now? This marks it Processed.'))return;
+    if(!await confirmAction('Process the highest-priority pending request now? This marks it Processed.'))return;
     const response=await api('/api/admin/process-next',{method:'POST'});
-    toast(response.message);return refreshCurrent();
+    notify(response.message);return refreshCurrent(false);
   }
   if (action==='seed') {
-    if(!confirm('Add 12 clearly marked simulated sample requests to the SQLite database?'))return;
+    if(!await confirmAction('Add 12 clearly marked simulated sample requests to the SQLite database?'))return;
     const response=await api('/api/admin/seed',{method:'POST',body:{count:12}});
-    toast(response.message);return refreshCurrent();
+    notify(response.message);return refreshCurrent(false);
   }
   if (action==='approve-release') {
     if(!isStaff()) throw Error('Registrar access required.');
     const id=element.dataset.id;
-    if(!confirm(`Approve ${id} for release? The requester will see that the document is ready for pickup.`))return;
+    if(!await confirmAction(`Approve ${id} for release? The requester will see that the document is ready for pickup.`))return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/approve`,{method:'POST'});
-    toast(response.message);return refreshCurrent();
+    notify(response.message);return refreshCurrent(false);
   }
   if (action==='mark-claimed') {
     if(!isStaff()) throw Error('Registrar access required.');
     const id=element.dataset.id;
-    if(!confirm(`Confirm that the student or alumni actually received the document for ${id}? This pickup record cannot be undone.`)) return;
+    if(!await confirmAction(`Confirm that the student or alumni actually received the document for ${id}? This pickup record cannot be undone.`)) return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/claim`,{method:'POST'});
-    closeModal('reviewModal');toast(response.message);return refreshCurrent();
+    closeModal('reviewModal');notify(response.message);return refreshCurrent(false);
   }
   if (action==='save-status') {
     const id=element.dataset.id;
     const select=$$('[data-status-select]').find(x=>x.dataset.statusSelect===id);
     if(!select)return;
     const response=await api(`/api/admin/requests/${encodeURIComponent(id)}/status`,{method:'PATCH',body:{status:select.value}});
-    toast(response.message);return refreshCurrent();
+    notify(response.message);return refreshCurrent(false);
   }
-  if(action==='mark-read') {const response=await api('/api/admin/notifications/read-all',{method:'POST'});toast(response.message);return render();}
+  if(action==='mark-read') {const response=await api('/api/admin/notifications/read-all',{method:'POST'});notify(response.message);return render();}
 }
 
 document.addEventListener('click',async event=>{
@@ -825,7 +966,7 @@ document.addEventListener('click',async event=>{
   const staffTab=event.target.closest('[data-staff-tab]');
   if(staffTab){state.staffTab=staffTab.dataset.staffTab;$$('[data-staff-tab]').forEach(b=>b.classList.toggle('active',b===staffTab));$('#tableHeading').textContent={all:'All document requests',priority:'Priority ranking',arrival:'FIFO arrival history'}[state.staffTab];$('#tableDescription').textContent={all:'Review the details and change the status of eligible requests.',priority:'Highest score first, with deadline and arrival tie-breakers.',arrival:'Original arrival order, including completed requests.'}[state.staffTab];renderStaffRows();return;}
   const action=event.target.closest('[data-action]');
-  if(action){try{await executeAction(action.dataset.action,action);}catch(error){toast(error.message,true);}return;}
+  if(action){if(action.dataset.inFlight)return;action.dataset.inFlight='1';try{await executeAction(action.dataset.action,action);}catch(error){notify(error.message,true);}finally{delete action.dataset.inFlight;}return;}
 });
 document.addEventListener('submit',async event=>{
   const form=event.target;
@@ -833,22 +974,22 @@ document.addEventListener('submit',async event=>{
     event.preventDefault();
     if(!isRequester()||!state.rescheduleId)return;
     const reason=$('#rescheduleReason')?.value?.trim()||'';
-    if(reason.length<10){toast('Provide a reason with at least 10 characters.',true);return;}
+    if(reason.length<10){notify('Provide a reason with at least 10 characters.',true);return;}
     const submit=$('#confirmRescheduleButton');if(submit)submit.disabled=true;
     try {const reply=await api(`/api/my/requests/${encodeURIComponent(state.rescheduleId)}/request-reschedule`,{method:'POST',body:{reason}});
-      closeModal('rescheduleModal');state.rescheduleId=null;toast(reply.message);return refreshCurrent();}
-    catch(error){toast(error.message,true);}finally{if(submit)submit.disabled=false;}return;
+      closeModal('rescheduleModal');state.rescheduleId=null;notify(reply.message);return refreshCurrent(false);}
+    catch(error){notify(error.message,true);}finally{if(submit)submit.disabled=false;}return;
   }
   if(form.id==='cancelRequestForm'){
     event.preventDefault();
     if(!isRequester()||!state.cancelId)return;
     const submit=$('#confirmCancelButton');if(submit)submit.disabled=true;
     try {const response=await api(`/api/my/requests/${encodeURIComponent(state.cancelId)}/cancel`,{method:'POST',body:{reason:$('#cancelRequestReason')?.value||''}});
-      closeModal('cancelModal');state.cancelId=null;toast(response.message);return refreshCurrent();}
-    catch(error){toast(error.message,true);}finally{if(submit)submit.disabled=false;}return;
+      closeModal('cancelModal');state.cancelId=null;notify(response.message);return refreshCurrent(false);}
+    catch(error){notify(error.message,true);}finally{if(submit)submit.disabled=false;}return;
   }
   if(form.id==='requestForm'){event.preventDefault();await submitRequest(form);return;}
-  if(form.dataset.form==='track'){event.preventDefault();try{await track(new FormData(form).get('request_id')||'');}catch(error){toast(error.message,true);}return;}
+  if(form.dataset.form==='track'){event.preventDefault();try{await track(new FormData(form).get('request_id')||'');}catch(error){notify(error.message,true);}return;}
   if(form.id==='registerForm'){
     event.preventDefault();
     const nameData=new FormData(form);
@@ -857,44 +998,44 @@ document.addEventListener('submit',async event=>{
     const nameError=$('#registerError');
     if(!first||!last){
       if(nameError){nameError.textContent='First name and last name are required. Middle name is optional.';nameError.classList.remove('hidden');}
-      toast('Please enter your first and last name.',true);return;
+      notify('Please enter your first and last name.',true);return;
     }
     const submit=$('#registerSubmit');submit.disabled=true;
-    try {const response=await api('/api/auth/register',{method:'POST',body:Object.fromEntries(nameData)});state.verificationEmail=response.user.email;state.registerRole=response.user.role;toast('Check your inbox for the verification link.');navigate('verify-email');}
-    catch(error){const note=$('#registerError');if(note){note.textContent=error.message;note.classList.remove('hidden');}toast(error.message,true);}finally{submit.disabled=false;}return;
+    try {const response=await api('/api/auth/register',{method:'POST',body:Object.fromEntries(nameData)});state.verificationEmail=response.user.email;state.registerRole=response.user.role;await navigateWithNotice('verify-email','Check your inbox for the verification link.','Account created');}
+    catch(error){const note=$('#registerError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}finally{submit.disabled=false;}return;
   }
   if(form.id==='verifyEmailForm'){
     event.preventDefault();const submit=$('#verifySubmit');submit.disabled=true;
     const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
     try {const response=await api('/api/auth/verify-email',{method:'POST',body:{token}});
-      toast(response.message);state.authTab=state.registerRole||'Student';history.replaceState(null,'',location.pathname+location.search+'#login');await render();}
-    catch(error){const note=$('#verificationError');if(note){note.textContent=error.message;note.classList.remove('hidden');}toast(error.message,true);}
+      state.authTab=state.registerRole||'Student';history.replaceState(null,'',location.pathname+location.search+'#login');await render();notify(response.message,false,'Email verified');}
+    catch(error){const note=$('#verificationError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}
     finally {if(submit.isConnected)submit.disabled=false;}return;
   }
   if(form.id==='resendVerificationForm'){
     event.preventDefault();const submit=$('#resendSubmit');submit.disabled=true;
-    try {const response=await api('/api/auth/resend-verification',{method:'POST',body:Object.fromEntries(new FormData(form))});toast(response.message);}
-    catch(error){const note=$('#resendError');if(note){note.textContent=error.message;note.classList.remove('hidden');}toast(error.message,true);}
+    try {const response=await api('/api/auth/resend-verification',{method:'POST',body:Object.fromEntries(new FormData(form))});notify(response.message);}
+    catch(error){const note=$('#resendError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}
     finally {submit.disabled=false;}return;
   }
   if(form.id==='requesterLoginForm'){
     event.preventDefault();const submit=$('#requesterLoginSubmit');submit.disabled=true;
-    try {const response=await api('/api/auth/requester-login',{method:'POST',body:Object.fromEntries(new FormData(form))});state.user=response.user;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];toast('Signed in successfully.');navigate('dashboard');}
-    catch(error){const note=$('#authError');if(note){note.textContent=error.message;note.classList.remove('hidden');}toast(error.message,true);}finally{submit.disabled=false;}return;
+    try {const response=await api('/api/auth/requester-login',{method:'POST',body:Object.fromEntries(new FormData(form))});state.user=response.user;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];await navigateWithNotice('dashboard','Signed in successfully.','Welcome back');}
+    catch(error){const note=$('#authError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}finally{submit.disabled=false;}return;
   }
   if(form.id==='loginForm'){
     event.preventDefault();const button=$('#loginSubmit');button.disabled=true;
     try{
       const response=await api('/api/auth/login',{method:'POST',body:Object.fromEntries(new FormData(form))});
-      state.user=response.user;state.adminData=null;form.reset();toast('Welcome to the registrar workspace.');navigate('dashboard');
-    }catch(error){const notice=$('#authError');if(notice){notice.textContent=error.message;notice.classList.remove('hidden');}toast(error.message,true);}finally{button.disabled=false;}return;
+      state.user=response.user;state.adminData=null;form.reset();await navigateWithNotice('dashboard','Welcome to the registrar workspace.','Welcome back');
+    }catch(error){const notice=$('#authError');if(notice){notice.textContent=error.message;notice.classList.remove('hidden');}notify(error.message,true);}finally{button.disabled=false;}return;
   }
   if(form.id==='passwordForm'){
     event.preventDefault();const button=$('button[type="submit"]',form);button.disabled=true;
     try{
       const response=await api('/api/admin/change-password',{method:'POST',body:Object.fromEntries(new FormData(form))});
-      state.user=null;state.adminData=null;toast(response.message);navigate('login');
-    }catch(error){toast(error.message,true);}finally{button.disabled=false;}
+      state.user=null;resetActivity();state.adminData=null;await navigateWithNotice('login',response.message,'Password updated');
+    }catch(error){notify(error.message,true);}finally{button.disabled=false;}
   }
 });
 document.addEventListener('input', event=>{
@@ -921,7 +1062,7 @@ $('#menuToggle').addEventListener('click',()=>$('#appShell').classList.toggle('m
 $('#mobileOverlay').addEventListener('click',()=>$('#appShell').classList.remove('menu-open'));
 window.addEventListener('hashchange',render);
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();state.installPrompt=event;updateInstallUI();});
-window.addEventListener('appinstalled',()=>{state.isInstalled=true;state.installPrompt=null;updateInstallUI();toast('QueueWise installed successfully.');});
+window.addEventListener('appinstalled',()=>{state.isInstalled=true;state.installPrompt=null;updateInstallUI();notify('QueueWise installed successfully.');});
 async function start() {
   let storedTheme = document.documentElement.dataset.theme || 'light';
   try { storedTheme = localStorage.getItem('queuewise_theme') || storedTheme; } catch {}
@@ -935,8 +1076,10 @@ async function start() {
     state.user=boot.user;state.csrf=boot.csrf_token;state.today=boot.today;
     state.documents=boot.documents;state.categories=boot.categories;
     await render();
-  }catch(error){$('#page').innerHTML=empty('Unable to connect',escapeHtml(error.message),button('Retry','refresh','primary'));toast(error.message,true);}
-  if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').then(reg=>reg.update()).catch(()=>{toast('Offline PWA support is unavailable in this browser.',true);});}
+  }catch(error){$('#page').innerHTML=empty('Unable to connect',escapeHtml(error.message),button('Retry','refresh','primary'));notify(error.message,true);}
+  setInterval(pollActivity,30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){pumpNotices();pollActivity();}});
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').then(reg=>reg.update()).catch(()=>{notify('Offline PWA support is unavailable in this browser.',true);});}
 }
 
 function initLiveBackground() {
@@ -964,3 +1107,6 @@ function initLiveBackground() {
 }
 
 start();
+
+// Discard the read-only request details when the dialog closes.
+$('#staffDetailsModal')?.addEventListener('close',()=>{if(!$('#staffDetailsModal').open)$('#staffDetailsContent').replaceChildren();});

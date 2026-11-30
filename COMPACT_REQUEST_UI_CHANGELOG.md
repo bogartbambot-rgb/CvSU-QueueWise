@@ -1,0 +1,7 @@
+# QueueWise v1.12.6 — Compact Registrar Request UI
+
+This is a UI-only update to the uploaded UI Overhaul package. All requests, Priority ranking, and FIFO arrivals share the compact layout. The first document is previewed, with a count for additional documents. Arrival/rank and request ID share a column; requester type appears beside the name. Date needed, score and status remain visible. The information icon opens a read-only dialog with complete documents, reason, pickup schedule and other original fields. The eye icon opens the existing review workflow unchanged. Narrow containers switch to cards, and both themes use existing colors. The service worker cache and frontend asset query versions have been updated.
+
+No changes to Python source, database schema, authentication, ADTs, priority calculation, or workflow endpoints. No test database is included. Keep your existing database and environment settings when applying the update.
+
+Verification: 93 existing pytest tests passed; run `node --test tests/test_staff_compact_ui.js` for the additional JavaScript rendering/action checks (Node.js is optional, not a server dependency). A real Chromium navigation was blocked by the execution environment, so visual rendering and interactions in an actual browser still need a local smoke test. Open the admin Document Request page, try all three tabs, click the information and eye icons, test filtering, switch theme, and resize to mobile width.
