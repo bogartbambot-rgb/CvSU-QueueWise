@@ -1,5 +1,5 @@
 /* Only static files and a generic offline screen are cached. Never cache API/private data. */
-const CACHE = 'queuewise-shell-v1126-ui14-quiet-request-links';
+const CACHE = 'queuewise-shell-v1126-ui15-password-recovery';
 const SHELL = [
   '/',
   '/offline',

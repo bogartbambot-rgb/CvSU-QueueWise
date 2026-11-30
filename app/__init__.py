@@ -15,7 +15,7 @@ import secrets
 import sqlite3
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, Depends
+from fastapi import FastAPI, HTTPException, Request, Depends, BackgroundTasks
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from .algorithms import CATEGORIES, DOCUMENT_TYPES, QueueEngine
-from .mailer import EmailDeliveryError, sender_configured, send_verification_email
+from .mailer import EmailDeliveryError, sender_configured, send_verification_email, send_password_reset_email
 from .storage import (connect, init_database, get_secret, now, verify_password, attach_documents, MANILA,
                       hash_password, fetch_records, persist_scores,
                       insert_request, add_notification, add_event)
@@ -126,6 +126,17 @@ class RequesterLoginPayload(BaseModel):
     account_type: Literal['Student', 'Alumni'] | None = None
 
 
+class ForgotPassword(BaseModel):
+    email: str = Field(max_length=254)
+    account_type: Literal['Student', 'Alumni', 'Registrar']
+
+
+class ResetPassword(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+    new_password: str = Field(max_length=128)
+    confirm_password: str = Field(max_length=128)
+
+
 class ChangePassword(BaseModel):
     current_password: str
     new_password: str
@@ -173,10 +184,12 @@ def require_requester(request: Request):
     if not isinstance(user_id, int):
         fail(401, 'Student or alumni login required.')
     with connect(request.app.state.db_path) as db:
-        user = db.execute('SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version FROM portal_users WHERE id=?', (user_id,)).fetchone()
-    if user is None or not user['email_verified_at']:
+        user = db.execute('SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version,session_version FROM portal_users WHERE id=?', (user_id,)).fetchone()
+    if user is None or not user['email_verified_at'] or user['session_version'] != request.session.get('session_version', 0):
         fail(401, 'Session expired or email unverified. Please sign in after verification.')
-    return dict(user)
+    result = dict(user)
+    result.pop('session_version', None)
+    return result
 
 
 def validated_student_number(value: str) -> str:
@@ -211,10 +224,12 @@ def require_staff(request: Request):
     if not isinstance(user_id, int):
         fail(401, 'Registrar login required.')
     with connect(request.app.state.db_path) as db:
-        user = db.execute('SELECT id,username,display_name,photo_version FROM users WHERE id=?', (user_id,)).fetchone()
-    if user is None:
+        user = db.execute('SELECT id,username,display_name,photo_version,session_version FROM users WHERE id=?', (user_id,)).fetchone()
+    if user is None or user['session_version'] != request.session.get('session_version', 0):
         fail(401, 'Session expired. Please sign in again.')
-    return dict(user)
+    result = dict(user)
+    result.pop('session_version', None)
+    return result
 
 
 def normalize_name(value: str) -> str:
@@ -485,19 +500,20 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         user = None
         if isinstance(request.session.get('staff_id'), int):
             with connect(database) as db:
-                record = db.execute('SELECT id,username,display_name,photo_version FROM users WHERE id=?',
+                record = db.execute('SELECT id,username,display_name,photo_version,session_version FROM users WHERE id=?',
                                     (request.session['staff_id'],)).fetchone()
-                if record:
+                if record and record['session_version'] == request.session.get('session_version', 0):
                     user = dict(record) | {'role': 'Registrar'}
+                    user.pop('session_version', None)
                 else:
                     request.session.pop('staff_id', None)
         elif isinstance(request.session.get('portal_user_id'), int):
             with connect(database) as db:
                 record = db.execute(
-                    'SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version FROM portal_users WHERE id=?',
+                    'SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version,session_version FROM portal_users WHERE id=?',
                     (request.session['portal_user_id'],)
                 ).fetchone()
-                if record and record['email_verified_at']:
+                if record and record['email_verified_at'] and record['session_version'] == request.session.get('session_version', 0):
                     user = public_user(record)
                 else:
                     request.session.pop('portal_user_id', None)
@@ -518,6 +534,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
             fail(401, 'Incorrect username or password.')
         request.session.clear()
         request.session['staff_id'] = user['id']
+        request.session['session_version'] = user['session_version']
         request.session['csrf'] = secrets.token_urlsafe(32)
         return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'],
                 'user': {'id': user['id'], 'username': user['username'], 'display_name': user['display_name'], 'role': 'Registrar', 'photo_version': user['photo_version']}}
@@ -652,6 +669,89 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
             fail(503, str(exc))
         return generic
 
+    def deliver_reset(email, name, token, kind, account_id, digest):
+        try:
+            send_password_reset_email(email, name, token, testing=testing, outbox=app.state.email_outbox)
+        except EmailDeliveryError:
+            # Preserve rate limits; invalidate only the failed token, not a newer one.
+            with connect(database) as db:
+                db.execute('UPDATE password_reset_tokens SET token_hash=NULL WHERE account_kind=? AND account_id=? AND token_hash=?',
+                           (kind, account_id, digest))
+            LOGGER.warning('QueueWise password recovery email failed; check provider configuration.')
+
+    @app.post('/api/auth/forgot-password', dependencies=[Depends(require_csrf)])
+    def forgot_password(payload: ForgotPassword, background_tasks: BackgroundTasks):
+        email = validated_email(payload.email)
+        if not sender_configured(testing):
+            fail(503, 'Email recovery is temporarily unavailable. Contact the registrar for assistance.')
+        generic = {'message': 'If the address is eligible for password recovery, a reset link will be sent. Check Inbox and Spam.'}
+        stamp = datetime.now(timezone.utc)
+        kind = 'users' if payload.account_type == 'Registrar' else 'portal_users'
+        with connect(database) as db:
+            db.execute('BEGIN IMMEDIATE')
+            if kind == 'users':
+                # Administrator email must be preconfigured by the deployment owner, never supplied by a reset caller.
+                configured = os.environ.get('QUEUEWISE_ADMIN_RECOVERY_EMAIL', '').strip().lower()
+                account = db.execute("SELECT id,display_name AS name FROM users WHERE username='admin'").fetchone() if configured and hmac.compare_digest(configured.encode(), email.encode()) else None
+            else:
+                account = db.execute('SELECT id,full_name AS name FROM portal_users WHERE email=? AND account_type=? AND email_verified_at IS NOT NULL',
+                                     (email, payload.account_type)).fetchone()
+            if not account:
+                db.execute('COMMIT')
+                return generic
+            existing = db.execute('SELECT * FROM password_reset_tokens WHERE account_kind=? AND account_id=?', (kind, account['id'])).fetchone()
+            count, window = 0, stamp
+            if existing:
+                if stamp - datetime.fromisoformat(existing['last_sent_at']) < timedelta(seconds=60):
+                    db.execute('COMMIT'); return generic
+                if stamp - datetime.fromisoformat(existing['window_started_at']) < timedelta(hours=1):
+                    count, window = existing['sent_count'], datetime.fromisoformat(existing['window_started_at'])
+                    if count >= 5:
+                        db.execute('COMMIT'); return generic
+            token = secrets.token_urlsafe(32)
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            db.execute("""INSERT INTO password_reset_tokens(account_kind,account_id,token_hash,expires_at,last_sent_at,sent_count,window_started_at,recovery_email)
+                VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(account_kind,account_id) DO UPDATE SET
+                token_hash=excluded.token_hash,expires_at=excluded.expires_at,last_sent_at=excluded.last_sent_at,
+                sent_count=excluded.sent_count,window_started_at=excluded.window_started_at,recovery_email=excluded.recovery_email""",
+                (kind, account['id'], digest, (stamp+timedelta(minutes=30)).isoformat(), stamp.isoformat(), count+1, window.isoformat(), email))
+            db.execute('COMMIT')
+        background_tasks.add_task(deliver_reset, email, account['name'], token, kind, account['id'], digest)
+        return generic
+
+    @app.post('/api/auth/reset-password', dependencies=[Depends(require_csrf)])
+    def reset_password(payload: ResetPassword, request: Request):
+        if not TOKEN_RE.fullmatch(payload.token):
+            fail(400, 'Invalid or expired reset link. Request a new one.')
+        validated_password(payload.new_password)
+        if payload.new_password != payload.confirm_password:
+            fail(400, 'The new passwords do not match.')
+        digest = hashlib.sha256(payload.token.encode()).hexdigest()
+        with connect(database) as db:
+            db.execute('BEGIN IMMEDIATE')
+            record = db.execute('SELECT * FROM password_reset_tokens WHERE token_hash=?', (digest,)).fetchone()
+            if not record or datetime.fromisoformat(record['expires_at']) <= datetime.now(timezone.utc):
+                fail(400, 'Invalid or expired reset link. Request a new one.')
+            kind, account_id = record['account_kind'], record['account_id']
+            if kind == 'users':
+                account = db.execute("SELECT id,password_hash FROM users WHERE id=? AND username='admin'", (account_id,)).fetchone()
+                if record['recovery_email'] != os.environ.get('QUEUEWISE_ADMIN_RECOVERY_EMAIL', '').strip().lower():
+                    account = None
+                role = 'Registrar'
+            else:
+                account = db.execute('SELECT id,password_hash,account_type FROM portal_users WHERE id=? AND email=? AND email_verified_at IS NOT NULL', (account_id, record['recovery_email'])).fetchone()
+                role = account['account_type'] if account else None
+            if not account:
+                fail(400, 'Invalid or expired reset link. Request a new one.')
+            if verify_password(payload.new_password, account['password_hash']):
+                fail(400, 'Choose a password different from your current password.')
+            db.execute(f'UPDATE {kind} SET password_hash=?,session_version=session_version+1 WHERE id=?', (hash_password(payload.new_password), account_id))
+            db.execute('UPDATE password_reset_tokens SET token_hash=NULL WHERE account_kind=? AND account_id=?', (kind, account_id))
+            db.execute('COMMIT')
+        request.session.clear()
+        request.session['csrf'] = secrets.token_urlsafe(32)
+        return {'message': 'Password reset successfully. Sign in using your new password.', 'role': role, 'csrf_token': request.session['csrf']}
+
     @app.post('/api/auth/requester-login', dependencies=[Depends(require_csrf)])
     def requester_login(payload: RequesterLoginPayload, request: Request):
         email = validated_email(payload.email)
@@ -665,6 +765,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
             fail(403, f'This account belongs to the {user["account_type"]} Portal. Select the correct sign-in tab.')
         request.session.clear()
         request.session['portal_user_id'] = user['id']
+        request.session['session_version'] = user['session_version']
         request.session['csrf'] = secrets.token_urlsafe(32)
         return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'],
                 'user': public_user(user)}
@@ -1224,7 +1325,8 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                 row = db.execute(f'SELECT password_hash FROM {table} WHERE id=?', (account_id,)).fetchone()
                 if not verify_password(payload.current_password, row['password_hash']):
                     fail(400, 'Current password is incorrect.')
-                db.execute(f'UPDATE {table} SET password_hash=? WHERE id=?', (hash_password(new), account_id))
+                db.execute(f'UPDATE {table} SET password_hash=?,session_version=session_version+1 WHERE id=?', (hash_password(new), account_id))
+                db.execute('UPDATE password_reset_tokens SET token_hash=NULL WHERE account_kind=? AND account_id=?', (table, account_id))
                 db.execute('COMMIT')
             except Exception:
                 db.execute('ROLLBACK')

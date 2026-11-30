@@ -19,7 +19,7 @@ const PICKUP_CUTOFF_NOTE = "Please claim your document(s) from 8:00 AM and befor
 const todayLabel = () => new Intl.DateTimeFormat('en-PH',{month:'long',day:'numeric',year:'numeric'}).format(new Date(`${state.today || new Date().toISOString().slice(0,10)}T00:00:00`));
 const datetime = text => { try { return new Intl.DateTimeFormat('en-PH',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}).format(new Date(text)); } catch { return '—'; } };
 const dayLabel = text => { try { return new Intl.DateTimeFormat('en-PH',{month:'short',day:'numeric',year:'numeric'}).format(new Date(`${text}T00:00:00`)); } catch { return '—'; } };
-const formatTimeLabel = value => { try { return new Intl.DateTimeFormat('en-PH',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Manila'}).format(new Date(`2000-01-01T${String(value||'08:00').slice(11,16) || String(value||'08:00')}`)).replace(/\s/g,' '); } catch { return String(value || '03:00 PM'); } };
+const formatTimeLabel = value => { try { return new Intl.DateTimeFormat('en-PH',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Manila'}).format(new Date(`2000-01-01T${String(value||'08:00').slice(11,16) || String(value||'08:00')}`)).replace(/\s/g,' '); } catch { return String(value || '08:00 AM'); } };
 const statusBadge = text => `<span class="badge status-${escapeHtml(String(text).replaceAll(' ','-'))}">${escapeHtml(text)}</span>`;
 const empty = (title, body, action = '') => `<div class="empty-state"><div class="empty-icon">${icon('document')}</div><strong>${title}</strong><p>${body}</p>${action}</div>`;
 
@@ -145,6 +145,7 @@ const noticeQueue = [];
 let activeNotice = null;
 let pendingValidation = false;
 let lastValidationNotice = '';
+let activeValidationKey = '';
 function pumpNotices() {
   const modal = $('#notificationModal');
   if (activeNotice || modal.open || !noticeQueue.length) return;
@@ -165,7 +166,10 @@ function pumpNotices() {
   $('#notificationDismiss').focus();
 }
 function notify(message, error=false, title='', kind='') {
-  noticeQueue.push({message:String(message), title:title || (error ? 'Unable to continue' : 'Success'), kind:kind || (error?'error':'success')});
+  const entry = {message:String(message), title:title || (error ? 'Unable to continue' : 'Success'), kind:kind || (error?'error':'success')};
+  if ((activeNotice && activeNotice.message === entry.message && activeNotice.title === entry.title && activeNotice.kind === entry.kind)
+      || noticeQueue.some(item => item.message === entry.message && item.title === entry.title && item.kind === entry.kind)) return;
+  noticeQueue.push(entry);
   pumpNotices();
 }
 function confirmAction(message, title='Confirm action') {
@@ -203,9 +207,12 @@ document.addEventListener('invalid', event => {
     pendingValidation = false;
     const label = field.labels?.[0]?.textContent?.trim().replace(/\s+/g,' ') || field.name || 'Required field';
     const message = `${label}: ${field.validationMessage}`;
+    const validationKey = `${field.form?.id || 'form'}|${field.name || field.id || label}|${message}`;
+    if (validationKey === activeValidationKey) return;
     if (message === lastValidationNotice && (activeNotice?.message === message || noticeQueue.some(item => item.message === message))) return;
+    activeValidationKey = validationKey;
     lastValidationNotice = message;
-    noticeQueue.push({kind:'error', title:'Check your form', message, onClose:()=>{lastValidationNotice=''; if(field.isConnected)field.focus();}});
+    noticeQueue.push({kind:'error', title:'Check your form', message, onClose:()=>{ if(field.isConnected)field.focus(); }});
     pumpNotices();
   });
 }, true);
@@ -362,7 +369,7 @@ async function loadAdmin() {
   observeActivity(feed);
 }
 function updateChrome() {
-  const names = {tracked:'My Tracked Requests',active:'Active Requests',completed:'Completed Requests',portal:'Online Portal',ready:'Ready to Collect',dashboard:'Dashboard',requests:'Document Request',claimed:'Claimed / Released',notifications:'Notifications',profile:'Profile',login:'Sign in',register:'Create account','verify-email':'Verify email'};
+  const names = {tracked:'My Tracked Requests',active:'Active Requests',completed:'Completed Requests',portal:'Online Portal',ready:'Ready to Collect',dashboard:'Dashboard',requests:'Document Request',claimed:'Claimed / Released',notifications:'Notifications',profile:'Profile',login:'Sign in',register:'Create account','verify-email':'Verify email','forgot-password':'Forgot password','reset-password':'Reset password'};
   $('#currentSection').textContent = names[state.view] || 'Dashboard';
   $$('.nav-item').forEach(el=>{el.classList.toggle('active',el.dataset.nav===state.view); el.setAttribute('aria-current',el.dataset.nav===state.view?'page':'false');});
   $('#claimedNavItem').classList.toggle('hidden', !isStaff());
@@ -383,8 +390,8 @@ function updateChrome() {
   $('#headerAuthButton').dataset.action = authAction;
   $('#headerAuthText').textContent = state.user ? 'Log out' : 'Sign in';
   $('#headerAuthButton').classList.toggle('signed-in',!!state.user);
-  $('#appShell').classList.toggle('auth-screen', ['login','register','verify-email'].includes(state.view));
-  $('#appShell').classList.toggle('marketing-screen', !state.user && ['dashboard','login','register','verify-email'].includes(state.view));
+  $('#appShell').classList.toggle('auth-screen', ['login','register','verify-email','forgot-password','reset-password'].includes(state.view));
+  $('#appShell').classList.toggle('marketing-screen', !state.user && ['dashboard','login','register','verify-email','forgot-password','reset-password'].includes(state.view));
   updateInstallUI();
   const count = state.user ? (state.unread || 0) : 0;
   $('#navBadge').textContent = String(count>99?'99+':count);
@@ -392,7 +399,7 @@ function updateChrome() {
   $('#appShell').classList.remove('menu-open');
 }
 function navigate(view) {
-  const accepted = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email',...detailViews];
+  const accepted = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email','forgot-password','reset-password',...detailViews];
   const v = accepted.includes(view)?view:'dashboard';
   if (location.hash !== `#${v}`) location.hash=v;
   else render();
@@ -408,7 +415,7 @@ async function navigateWithNotice(view,message,title='Success') {
 async function render() {
   closeModal('myRequestDetailsModal');
   const requested = location.hash.replace(/^#/,'').split('?')[0];
-  const view = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email',...detailViews].includes(requested)?requested:'dashboard';
+  const view = ['dashboard','requests','claimed','notifications','profile','login','register','verify-email','forgot-password','reset-password',...detailViews].includes(requested)?requested:'dashboard';
   if (['login','register','verify-email'].includes(view) && state.user) {navigate('dashboard'); return;}
   if (view === 'claimed' && !isStaff()) {navigate('login'); return;}
   if (isStaff() && isDetailView(view)) {navigate('dashboard'); return;}
@@ -430,7 +437,7 @@ async function render() {
       observeActivity(feed);
     }
     if (ticket!==state.renderToken) return;
-    const html = view==='login' ? loginPage() : view==='register' ? registerPage() : view==='verify-email' ? verifyEmailPage() : view==='dashboard' ? (isStaff()?adminDashboard():isRequester()?requesterDashboard():marketingLandingPage())
+    const html = view==='login' ? loginPage() : view==='register' ? registerPage() : view==='verify-email' ? verifyEmailPage() : view==='forgot-password' ? forgotPasswordPage() : view==='reset-password' ? resetPasswordPage() : view==='dashboard' ? (isStaff()?adminDashboard():isRequester()?requesterDashboard():marketingLandingPage())
       : view==='requests' ? (isStaff()?adminRequests():publicRequests())
       : view==='claimed' ? claimedPage()
       : view==='notifications' ? notificationsPage() : isDetailView(view) ? dashboardDetailPage(view) : profilePage();
@@ -575,6 +582,28 @@ function switchRegistrationRole(role) {
     button.classList.toggle('selected',selected);
     button.setAttribute('aria-pressed',selected?'true':'false');
   });
+}
+function forgotPasswordPage() {
+  const role=state.authTab==='staff'?'Registrar':state.authTab==='Alumni'?'Alumni':'Student';
+  return authFrame(`<div class="auth-signin-icon">${icon('lock')}</div><p class="eyebrow">ACCOUNT RECOVERY</p>
+    <h2>Forgot your password?</h2><p class="auth-card-intro">Enter the email associated with your QueueWise account. We'll send a secure password reset link if the account is eligible.</p>
+    <form id="forgotPasswordForm" class="form-stack"><label class="form-label">Account type<select name="account_type">${['Student','Alumni','Registrar'].map(r=>`<option value="${r}" ${r===role?'selected':''}>${r}</option>`).join('')}</select></label>
+    <label class="form-label">Registered email address<input type="email" name="email" autocomplete="email" maxlength="254" required value="${escapeHtml(state.recoveryEmail||'')}" placeholder="you@gmail.com"></label>
+    <p class="form-hint">For Registrar, use the recovery email configured by the system owner. For Student and Alumni, use your verified registration email.</p>
+    <p id="recoveryError" class="auth-error hidden" role="alert"></p><p id="recoveryResult" class="auth-private-note hidden" role="status"></p>
+    <button type="submit" id="recoverySubmit" class="button primary full">${icon('bell')} Send reset link</button></form>
+    <p class="form-hint" style="margin-top:16px">The link expires in 30 minutes. Never share it. Your Google account password is not required.</p><button class="button outline full" data-action="recovery-login">Back to sign in</button>`);
+}
+function resetPasswordPage() {
+  const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
+  const valid=/^[A-Za-z0-9_-]{32,128}$/.test(token);
+  return authFrame(`<div class="auth-signin-icon">${icon('lock')}</div><p class="eyebrow">ACCOUNT RECOVERY</p><h2>Set a new password.</h2>
+    <p class="auth-card-intro">Choose a new QueueWise password. Your account and document requests will stay intact.</p>
+    ${valid?`<form id="resetPasswordForm" class="form-stack">
+    <label class="form-label">New password<span class="qw-input-wrap"><input id="resetNewPassword" name="new_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button type="button" data-action="toggle-auth-password" data-target="resetNewPassword" aria-label="Show password">${icon('eye')}</button></span></label>
+    <label class="form-label">Confirm new password<span class="qw-input-wrap"><input id="resetConfirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button type="button" data-action="toggle-auth-password" data-target="resetConfirmPassword" aria-label="Show password">${icon('eye')}</button></span></label>
+    <p class="form-hint">At least 10 characters, uppercase, lowercase, a number and a symbol.</p><p id="resetError" class="auth-error hidden" role="alert"></p><button type="submit" id="resetSubmit" class="button primary full">Reset password ${icon('arrow')}</button></form>`:`<p class="auth-private-note">This link is missing or invalid. Request a new password reset email.</p>`}
+    <button class="button outline full" style="margin-top:16px" data-action="forgot-password">Request a new link</button><button class="button outline full" style="margin-top:8px" data-action="recovery-login">Back to sign in</button>`);
 }
 function verifyEmailPage() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -832,9 +861,9 @@ const pickupHolidayClosed = key => ['regular','nonworking'].includes(holidayFor(
 const pickupDayOpen = key => registrarDayOpen(key) && !pickupHolidayClosed(key);
 const manilaToday = () => state.today || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function pickupDateLimit(){const d=parseCalendarDate(manilaToday());d.setDate(d.getDate()+365);return dateKey(d);}
-function suggestedPickup(){const d=parseCalendarDate(manilaToday());d.setDate(d.getDate()+1);while(!pickupDayOpen(dateKey(d)))d.setDate(d.getDate()+1);return dateKey(d)+'T15:00';}
+function suggestedPickup(){const d=parseCalendarDate(manilaToday());d.setDate(d.getDate()+1);while(!pickupDayOpen(dateKey(d)))d.setDate(d.getDate()+1);return dateKey(d)+'T08:00';}
 function holidayInline(key){const h=holidayFor(key);return h?`<small class="admin-holiday-inline"><span class="holiday-marker holiday-${h.type}" aria-hidden="true"></span> ${escapeHtml(holidayText(h))}${pickupHolidayClosed(key)?' · No new pickup appointments':''}</small>`:'';}
-function pickupTimeValue(value){return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value||'')?value.slice(11,16):'15:00';}
+function pickupTimeValue(value){return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value||'')?value.slice(11,16):'08:00';}
 function pickupSummaryLabel(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value||''))return 'Select date and time';const stamp=`${value}:00+08:00`;return new Intl.DateTimeFormat('en-PH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Manila'}).format(new Date(stamp)).replace(',', '');}
 function syncPickupSummary(){const field=$('#reviewPickupAt'),label=$('#pickupSummaryValue');if(field&&label)label.textContent=pickupSummaryLabel(field.value);}
 function setPickupDateTime(day,time){const field=$('#reviewPickupAt');if(!field||!day)return;const safeTime=/^\d{2}:\d{2}$/.test(time||'')?time:pickupTimeValue(field.value);field.value=`${day}T${safeTime}`;state.pickupCalendarAnchor=day;syncPickupSummary();updatePickupWarning();redrawPickupCalendar();}
@@ -1414,7 +1443,8 @@ async function executeAction(action, element) {
   if (action==='go-dashboard') return navigate('dashboard');
   if (action==='focus-features') {$('#qwFeatures')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
   if (action==='close-login') {closeModal('loginModal');return navigate('dashboard');}
-  if (action==='forgot-password') {notify('Password recovery is not configured in this prototype. Contact the registrar administrator for assistance.',true);return;}
+  if (action==='forgot-password') {state.recoveryEmail=$('#loginModalContent [name="email"]')?.value||'';return navigate('forgot-password');}
+  if (action==='recovery-login') return navigate('login');
   if (action==='privacy') {return openModal('privacyModal');}
   if (action==='toggle-auth-password') {const field=document.getElementById(element.dataset.target);if(field){field.type=field.type==='password'?'text':'password';element.setAttribute('aria-label',field.type==='password'?'Show password':'Hide password');}return;}
   if (action==='open-dashboard-card') {const detail=element.dataset.detail;if(!detailViews.includes(detail)) throw Error('Unknown dashboard section.');return navigate(detail);}
@@ -1608,6 +1638,21 @@ document.addEventListener('submit',async event=>{
     try {const response=await api('/api/auth/register',{method:'POST',body:Object.fromEntries(nameData)});state.verificationEmail=response.user.email;state.registerRole=response.user.role;await navigateWithNotice('verify-email','Check your inbox for the verification link.','Account created');}
     catch(error){const note=$('#registerError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}finally{submit.disabled=false;}return;
   }
+  if(form.id==='forgotPasswordForm'){
+    event.preventDefault();const submit=$('#recoverySubmit');if(submit.disabled)return;submit.disabled=true;
+    const errorNote=$('#recoveryError'), result=$('#recoveryResult');errorNote.classList.add('hidden');result.classList.add('hidden');
+    try{const fields=Object.fromEntries(new FormData(form));state.authTab=fields.account_type==='Registrar'?'staff':fields.account_type;const reply=await api('/api/auth/forgot-password',{method:'POST',body:fields});result.textContent=reply.message;result.classList.remove('hidden');}
+    catch(error){errorNote.textContent=error.message;errorNote.classList.remove('hidden');}finally{submit.disabled=false;}return;
+  }
+  if(form.id==='resetPasswordForm'){
+    event.preventDefault();const submit=$('#resetSubmit');if(submit.disabled)return;submit.disabled=true;const note=$('#resetError');note.classList.add('hidden');
+    try{const fields=Object.fromEntries(new FormData(form));if(fields.new_password!==fields.confirm_password)throw Error('The new passwords do not match.');
+      const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
+      const reply=await api('/api/auth/reset-password',{method:'POST',body:{...fields,token}});
+      state.user=null;resetActivity();state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;state.requestDraft=null;state.requestDate='';state.pickerOpen=false;state.requestMode='mine';state.authTab=reply.role==='Registrar'?'staff':reply.role;
+      history.replaceState(null,'',location.pathname+location.search+'#login');await render();notify(reply.message,false,'Password updated');
+    }catch(error){note.textContent=error.message;note.classList.remove('hidden');}finally{submit.disabled=false;}return;
+  }
   if(form.id==='verifyEmailForm'){
     event.preventDefault();const submit=$('#verifySubmit');submit.disabled=true;
     const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
@@ -1648,6 +1693,7 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('error',event=>{if(event.target.classList?.contains('account-photo'))event.target.remove();},true);
 document.addEventListener('input', event=>{
+  if (activeValidationKey) { activeValidationKey=''; lastValidationNotice=''; }
   if(event.target.id==='ownRequestSearch'&&isRequester()){ownRequestFilters(ownRequestScope()).query=event.target.value;updateOwnRequestResults();return;}
   if(event.target.id==='staffSearch'){state.search=event.target.value;renderStaffRows();}
   if(event.target.id==='claimSearch'){state.claimSearch=event.target.value;renderClaimedRows();}

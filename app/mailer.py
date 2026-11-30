@@ -78,7 +78,7 @@ def _message_text(name: str, url: str) -> str:
     )
 
 
-def _send_gmail(email: str, name: str, url: str) -> None:
+def _send_gmail(email: str, name: str, url: str, *, reset=False) -> None:
     missing = [key for key in GMAIL_REQUIRED if not os.environ.get(key, '').strip()]
     if missing:
         raise EmailDeliveryError('Configure all four Gmail OAuth variables in Railway.')
@@ -106,8 +106,8 @@ def _send_gmail(email: str, name: str, url: str) -> None:
         message = EmailMessage()
         message['From'] = formataddr(('QueueWise', sender))
         message['To'] = email
-        message['Subject'] = 'Verify your email — QueueWise'
-        message.set_content(_message_text(name, url))
+        message['Subject'] = 'Reset your password — QueueWise' if reset else 'Verify your email — QueueWise'
+        message.set_content(_reset_text(name, url) if reset else _message_text(name, url))
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
         payload = json.dumps({'raw': raw}).encode('utf-8')
         send_request = Request(
@@ -132,14 +132,15 @@ def _send_gmail(email: str, name: str, url: str) -> None:
         raise EmailDeliveryError('Gmail API is temporarily unreachable or returned an invalid response.') from exc
 
 
-def _send_resend(email: str, name: str, url: str) -> None:
+def _send_resend(email: str, name: str, url: str, *, reset=False) -> None:
     key = os.environ.get('RESEND_API_KEY', '').strip()
     sender = os.environ.get('QUEUEWISE_EMAIL_FROM', '').strip()
     if not key or not sender:
         raise EmailDeliveryError('Configure the Resend sender and API key in Railway.')
     payload = json.dumps({
         'from': sender, 'to': [email],
-        'subject': 'Verify your email — QueueWise', 'text': _message_text(name, url),
+        'subject': 'Reset your password — QueueWise' if reset else 'Verify your email — QueueWise',
+        'text': _reset_text(name, url) if reset else _message_text(name, url),
     }).encode('utf-8')
     request = Request(
         'https://api.resend.com/emails', data=payload, method='POST',
@@ -168,3 +169,25 @@ def send_verification_email(email: str, name: str, token: str, *, testing=False,
         _send_resend(email, name, url)
     else:
         raise EmailDeliveryError('Configure Gmail API OAuth credentials and QUEUEWISE_PUBLIC_URL in Railway.')
+
+
+def _reset_text(name: str, url: str) -> str:
+    return (f'Hello {name},\n\nA password reset was requested for your QueueWise account.\n'
+            f'Open this link to choose a new QueueWise password:\n\n{url}\n\n'
+            'The link expires in 30 minutes and can be used once. If you did not request it, ignore this email. '
+            'Never share this link or your password. Your Google password is not needed.\n\nQueueWise Registrar Portal')
+
+
+def send_password_reset_email(email: str, name: str, token: str, *, testing=False, outbox=None):
+    url = make_verification_url(token, testing).replace('/#verify-email?', '/#reset-password?')
+    if testing:
+        if outbox is not None:
+            outbox.append({'to': email, 'name': name, 'url': url, 'token': token, 'kind': 'password-reset'})
+        return
+    provider = email_provider()
+    if provider == 'gmail':
+        _send_gmail(email, name, url, reset=True)
+    elif provider == 'resend':
+        _send_resend(email, name, url, reset=True)
+    else:
+        raise EmailDeliveryError('Email delivery is unavailable.')

@@ -119,6 +119,21 @@ def init_database(path: str, demo_password: str):
                 is_read INTEGER NOT NULL DEFAULT 0
             );
         ''')
+        # Recovery tokens are separate from verification and request history.
+        db.execute("""CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            account_kind TEXT NOT NULL CHECK(account_kind IN ('users','portal_users')),
+            account_id INTEGER NOT NULL,
+            token_hash TEXT UNIQUE,
+            expires_at TEXT NOT NULL,
+            last_sent_at TEXT NOT NULL,
+            sent_count INTEGER NOT NULL,
+            window_started_at TEXT NOT NULL,
+            recovery_email TEXT NOT NULL,
+            PRIMARY KEY(account_kind,account_id)
+        )""")
+        for table in ('users','portal_users'):
+            if 'session_version' not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
+                db.execute(f'ALTER TABLE {table} ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0')
         # Profile images are stored with the account, in the existing persistent DB.
         for table in ('users', 'portal_users'):
             account_columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
