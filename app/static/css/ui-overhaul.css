@@ -1092,13 +1092,14 @@ textarea::placeholder {
 .pickup-panel-value{font-variant-numeric:tabular-nums;color:var(--green-deep);font-weight:800}
 .pickup-calendar-panel[open] summary{border-bottom:1px solid var(--line)}
 .pickup-calendar-panel .needed-calendar{margin-top:0;border:0;box-shadow:none;max-width:none;padding:16px}
-.pickup-time-grid{display:grid;grid-template-columns:minmax(180px,240px) 1fr;gap:14px;align-items:end;margin:14px 0 10px}
+.pickup-time-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:stretch;margin:14px 0 10px}
 .pickup-time-control{margin:0}
 .pickup-time-control input{font-variant-numeric:tabular-nums}
-.pickup-selection-copy{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-subtle)}
+.pickup-selection-copy{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface-subtle);min-width:0;overflow:hidden}
 .pickup-selection-copy span{font-size:10px;letter-spacing:.12em;font-weight:800;color:var(--green-mid)}
-.pickup-selection-copy strong{font-size:18px;color:var(--text)}
+.pickup-selection-copy strong{font-size:18px;color:var(--text);line-height:1.25;overflow-wrap:anywhere}
 .pickup-selection-copy small{font-size:12px;color:var(--text-soft)}
+.pickup-selection-copy .pickup-selection-time{font-size:20px;font-weight:800;color:var(--green-deep);letter-spacing:.02em}
 @media (max-width:700px){.pickup-calendar-panel summary{flex-direction:column;align-items:flex-start}.pickup-time-grid{grid-template-columns:1fr}.pickup-panel-value{font-size:14px}}
 
 /* Account center — shared by Registrar, Student and Alumni. */
@@ -1236,3 +1237,20 @@ textarea::placeholder {
  .topbar-actions{width:100%;min-width:0;justify-content:center;gap:5px;flex-wrap:wrap;}
  .location-label strong{white-space:normal;overflow-wrap:anywhere;}
 }
+
+.qw-login-tabs button{transition:none!important}
+.feed-entry .button,.feed-entry button{position:relative;z-index:1}
+
+/* Private Student / Alumni request search and filters */
+.own-request-filter-panel{min-width:0}
+.own-request-filters{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end;padding:14px 20px;background:var(--surface-subtle);border-block:1px solid var(--line)}
+.own-request-filters label{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--text-soft);font-size:11px;font-weight:700}
+.own-request-filters .filter-input,.own-request-filters .filter-select{width:100%;min-width:0;max-width:100%;min-height:42px;font-size:12px}
+.own-search-wrap{position:relative;display:block;min-width:0}
+.own-search-wrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--muted);pointer-events:none}
+.own-search-wrap input{padding-left:36px}
+.own-filter-clear{min-height:42px;white-space:nowrap;justify-content:center}
+.own-filter-count{margin:0;padding:12px 20px 3px;color:var(--muted);font-size:12px}
+.own-filter-count strong{color:var(--text)}
+@media(max-width:1100px){.own-request-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.own-search-field{grid-column:1/-1}.own-filter-clear{width:100%}}
+@media(max-width:480px){.own-request-filters{grid-template-columns:minmax(0,1fr);gap:9px;padding:12px}.own-filter-count{padding-inline:12px}}

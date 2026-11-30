@@ -40,7 +40,7 @@ test('future proclamations are not guessed; special working holidays remain dist
   assert.equal(run("holidayFor('2026-03-20').name"),"Eid'l Fitr");assert.equal(run("holidayFor('2026-05-27').name"),"Eid'l Adha");
 });
 test('selected holiday reminder is persistent and clears when an ordinary date is chosen',()=>{
-  const {run,get}=setup();run('applyNeededDate()');assert.equal(get('dateNeededValue').value,'2026-11-30');assert.equal(get('selectedHolidayNote').hidden,false);assert.match(get('selectedHolidayNote').textContent,/Bonifacio Day/);assert.match(run('feedback[0][0]'),/actual collection availability may differ/);
+  const {run,get}=setup();run('applyNeededDate()');assert.equal(get('dateNeededValue').value,'2026-11-30');assert.equal(get('selectedHolidayNote').hidden,false);assert.match(get('selectedHolidayNote').textContent,/Bonifacio Day/);assert.match(get('selectedHolidayNote').textContent,/actual collection availability may differ/);assert.equal(run('feedback.length'),0);
   run("state.pickerOpen=true;chooseNeededDate('2026-12-01');applyNeededDate()");assert.equal(get('dateNeededValue').value,'2026-12-01');assert.equal(get('selectedHolidayNote').hidden,true);assert.equal(get('selectedHolidayNote').textContent,'');
-  run("chooseNeededDate('2026-12-25')");assert.equal(run('state.selectedCalendarDay'),'2026-12-01');assert.equal(run('feedback.at(-1)[1]'),true);
+  run("chooseNeededDate('2026-12-25')");assert.equal(run('state.selectedCalendarDay'),'2026-12-01');assert.match(get('neededDateError').textContent,/closed Friday/);assert.equal(run('feedback.length'),0);
 });

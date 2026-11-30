@@ -63,7 +63,7 @@ def test_frontend_document_request_defaults_to_private_list(tmp_path):
     with TestClient(create_app(str(tmp_path/'ui.db'),testing=True)) as c:
         src=c.get('/static/js/app.js').text
         for token in ("requestMode: 'mine'", 'My Requests (${mine.length})', "action==='my-requests'",
-                      "action==='new-request'", 'myRequestsTable(mine)', 'Private to you',
+                      "action==='new-request'", '${ownRequestList()}<div class="mine-privacy-note">', 'const rows=state.myRequests||[]', 'if(!isRequester())return []', 'Private to you',
                       'Only documents you requested are listed here.'):
             assert token in src,token
         html=c.get('/').text
