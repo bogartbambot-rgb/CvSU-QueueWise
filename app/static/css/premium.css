@@ -1,0 +1,109 @@
+/* QueueWise UI edition 1 — shared presentation layer. Existing selectors and workflows are retained. */
+:root {
+  --canvas:#edf3ef; --surface:#ffffff; --sidebar:#f9fcfa; --header:#f9fcfa;
+  --sidebar-border:#d6e3da; --line:#d5e1d9; --text:#142920; --text-soft:#40594c; --muted:#53695d;
+  --green:#176842; --green-deep:#135b38; --green-mid:#23754d; --green-soft:#e3f2e8; --green-tint:#f0f7f2;
+  --input:#fbfdfb; --hover:#edf5ef; --focus:#157047; --solid:#176842; --solid-hover:#104e32;
+  --card-shadow:0 2px 5px #173f2410,0 12px 32px #173f2409; --shadow-lg:0 24px 80px #142a2040;
+  --amber-bg:#fff0cf; --amber-fg:#744700; --blue-bg:#e3efff; --blue-fg:#234f8b;
+  --purple-bg:#eee9ff; --purple-fg:#514098; --success-bg:#e1f3e8; --success-fg:#125b36;
+  --danger-bg:#fce8e6; --danger-fg:#922d2a; --neutral-bg:#e7eeea; --neutral-fg:#40594c;
+  --ambient-a:#80cba0; --ambient-b:#b6cf84; --ambient-opacity:.27;
+  --radius-panel:18px; --radius-control:10px; --ease:cubic-bezier(.2,.75,.25,1);
+}
+:root[data-theme="dark"] {
+  --canvas:#101916; --surface:#1a2722; --sidebar:#15221d; --header:#15221d;
+  --sidebar-border:#35483e; --line:#35483e; --text:#edf7f0; --text-soft:#c1d3c8; --muted:#a5b9ad;
+  --green:#8bdfad; --green-deep:#a1e9bc; --green-mid:#76d29b; --green-soft:#223e30; --green-tint:#1d3027;
+  --input:#14211c; --hover:#263a30; --focus:#9ce9b8; --solid:#216c48; --solid-hover:#195739;
+  --card-shadow:0 2px 5px #0003,0 12px 32px #0002; --shadow-lg:0 24px 80px #0008;
+  --amber-bg:#46371f; --amber-fg:#ffda91; --blue-bg:#253952; --blue-fg:#b5d6ff;
+  --purple-bg:#39324f; --purple-fg:#ddd0ff; --success-bg:#244737; --success-fg:#a9efc4;
+  --danger-bg:#472d2c; --danger-fg:#ffc0b9; --neutral-bg:#2b3b33; --neutral-fg:#c1d3c8;
+  --ambient-a:#328b61; --ambient-b:#477c70; --ambient-opacity:.20;
+}
+html{background:var(--canvas)}
+body{font-family:'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,Arial,sans-serif;line-height:1.55;isolation:isolate;overflow-wrap:break-word}
+/* A single composited ambient layer. No pointer interception, canvas or animation loop. */
+.qw-ambient{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--canvas)}
+.qw-ambient::before{content:"";position:absolute;inset:-15%;opacity:var(--ambient-opacity);background:radial-gradient(ellipse at 17% 22%,var(--ambient-a),transparent 38%),radial-gradient(ellipse at 85% 80%,var(--ambient-b),transparent 42%);animation:qw-drift 24s ease-in-out infinite alternate;transform:translate3d(0,0,0)}
+@keyframes qw-drift{to{transform:translate3d(6%,-4%,0) scale(1.08)}}
+.qw-motion-paused .qw-ambient::before{animation-play-state:paused}
+.app-shell.auth-screen,.qw-marketing-page,.qw-register-page{background:transparent}
+.main-area,.page{min-width:0}.page{max-width:1600px}
+.sidebar{padding:24px 16px 16px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sidebar-head{padding-bottom:22px}.campus-card{margin-bottom:24px;border-radius:var(--radius-control)}
+.brand-label strong{letter-spacing:-.8px}.side-section,.crumb-overline,.eyebrow{letter-spacing:1.1px}
+.nav-item{position:relative;min-height:44px;border-radius:var(--radius-control);padding-inline:14px}
+.nav-item.active::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--green-mid)}
+.sidebar-help{background:var(--green-tint);color:var(--text);border-color:var(--line)}
+.sidebar-help p{color:var(--text-soft)}.help-spark,.nav-counter,.avatar{background:var(--green-soft);color:var(--green-deep)}
+.inline-link{color:var(--green-deep)}
+.topbar{border-bottom:1px solid var(--line);box-shadow:0 2px 12px #122c1705}.topbar-actions{min-width:0}
+.page-heading h1{font-size:clamp(25px,2.4vw,38px);line-height:1.16;letter-spacing:-1.3px;margin-bottom:8px}
+.page-heading p,.panel-subtitle,.stat-caption{font-size:13px;line-height:1.65}
+.hero,.requester-banner,.calendar-hero{background:linear-gradient(120deg,#103c2b 0%,#145d3c 60%,#1c7650 100%);border:1px solid #ffffff24;border-radius:22px;box-shadow:0 12px 30px #0e47242a}
+.requester-banner.alumni-portal{background:linear-gradient(120deg,#123a35,#176659)}
+.admin-welcome{border-left:4px solid var(--green-mid)}
+.panel,.stat-card,.admin-welcome,.profile-card,.calendar-summary>div,.qw-register-card,.qw-login-modal,.qw-privacy-modal,.auth-signin-card{border-radius:var(--radius-panel);box-shadow:var(--card-shadow)}
+.stat-card{padding:20px;min-width:0}.stat-card strong{font-variant-numeric:tabular-nums;letter-spacing:-1px}.stat-card-link{position:relative;overflow:hidden}.stat-card-link:hover{box-shadow:0 10px 26px #17684220}
+.stat-icon,.detail-count,.detail-hero-icon,.empty-icon,.calendar-preview-icon{border-radius:12px}
+.stat-card:nth-child(2) .stat-icon{background:var(--amber-bg);color:var(--amber-fg)}
+.stat-card:nth-child(3) .stat-icon{background:var(--blue-bg);color:var(--blue-fg)}
+.stat-card:nth-child(4) .stat-icon,.success-check,.feed-entry.unread .feed-icon{background:var(--success-bg);color:var(--success-fg)}
+.button,.row-action,.icon-button,.top-auth-button,.top-install-button,.side-action,.qw-cta,.qw-cta-outline,.qw-mini-button,.qw-round-button{border-radius:var(--radius-control);transition:background-color .2s var(--ease),color .2s var(--ease),border-color .2s var(--ease),box-shadow .2s var(--ease),transform .2s var(--ease)}
+.button.primary,.qw-cta,.qw-top-signin{background:var(--solid);color:#fff;box-shadow:0 4px 12px #103d2726}.button.primary:hover,.qw-cta:hover,.qw-top-signin:hover{background:var(--solid-hover);color:#fff}
+.button.outline,.button.light{border-color:var(--line)}
+button:not(:disabled):active:is(.button,.row-action,.qw-cta,.qw-mini-button,.icon-button,.nav-item){transform:scale(.98)}
+button:disabled{cursor:not-allowed;opacity:.65}
+:where(button,input,select,textarea,a,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.form-label input:not([type=checkbox]):not([type=radio]),.form-label select,.form-label textarea,.filter-input,.filter-select,.review-actions textarea,.cancel-dialog textarea{border-color:var(--line);border-radius:var(--radius-control);background:var(--input);color:var(--text);min-width:0}
+input::placeholder,textarea::placeholder,.form-label input::placeholder,.filter-input::placeholder{color:var(--muted);opacity:1}
+.form-label .required{color:var(--danger-fg)}
+.table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:var(--muted) var(--green-tint)}
+.data-table th{font-size:11px;color:var(--text-soft);background:var(--green-tint)}.data-table td{font-size:13px;vertical-align:middle}.data-table .sub-cell{color:var(--text-soft)}.data-table tr:hover td{background:var(--hover)}
+.badge{background:var(--neutral-bg);color:var(--neutral-fg);font-weight:700;border:1px solid transparent}
+.status-Pending,.status-Missed-Pickup{background:var(--amber-bg);color:var(--amber-fg)}
+.status-Processing,.status-Pickup-Scheduled,.status-Reschedule-Requested{background:var(--blue-bg);color:var(--blue-fg)}
+.status-Ready-for-Release{background:var(--purple-bg);color:var(--purple-fg)}
+.status-Processed,.status-Claimed,.status-Approved{background:var(--success-bg);color:var(--success-fg)}
+.status-Declined,.decision-alert,.auth-error{background:var(--danger-bg);color:var(--danger-fg)}
+.status-Cancelled{background:var(--neutral-bg);color:var(--neutral-fg)}
+.registrar-validation-note.is-invalid,.top-auth-button.signed-in,.side-action[data-action="logout"],.toast.error svg{color:var(--danger-fg)}
+.qw-popup-close:hover{background:var(--hover)}
+.qw-marketing-intro h1 em{color:var(--green)}
+.qw-marketing-main{gap:clamp(28px,5vw,85px)}
+.qw-marketing-intro h1{letter-spacing:-.045em}
+.qw-marketing-header,.qw-marketing-footer{border-color:var(--line)}
+.qw-brand img,.qw-popup-brand img{max-width:100%;object-fit:contain}
+.calendar-date,.needed-day{min-width:0}.calendar-event-label{background:var(--success-bg);color:var(--success-fg)}
+.needed-day.is-selected,.needed-day.is-selected:hover{background:var(--solid);border-color:var(--solid);color:#fff}
+.dialog,dialog{color:var(--text);max-width:calc(100% - 24px);max-height:calc(100% - 24px);overscroll-behavior:contain}
+dialog::backdrop{background:#081b15a6;backdrop-filter:blur(3px)}
+dialog[open]{animation:qw-dialog-in .22s var(--ease) both}.toast{animation:qw-toast-in .24s var(--ease) both}
+@keyframes qw-dialog-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes qw-toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+[data-action="theme"] svg,#themeIcon{transition:transform .32s var(--ease)}
+[data-theme="dark"] [data-action="theme"] svg,[data-theme="dark"] #themeIcon{transform:rotate(-18deg)}
+.qw-theme-changing :is(body,.qw-ambient,.sidebar,.topbar,.panel,.stat-card,.admin-welcome,.profile-card,.form-label input,.form-label textarea,.form-label select,.data-table th,.data-table td,.badge,.nav-item,dialog,.qw-register-card,.qw-marketing-page,.qw-register-page,.auth-signin-card){transition:background-color .32s var(--ease),color .32s var(--ease),border-color .32s var(--ease),box-shadow .32s var(--ease)}
+.qw-theme-changing .qw-ambient::before{transition:opacity .32s var(--ease)}
+.qw-theme-changing :is([data-action="theme"],#themeButton) svg{animation:qw-theme-icon .32s var(--ease)}
+@keyframes qw-theme-icon{0%{opacity:.4;scale:.65;rotate:-30deg}100%{opacity:1;scale:1;rotate:0deg}}
+@media(min-width:1101px){.page{padding:32px clamp(24px,3vw,48px) 44px}.section-grid,.form-layout,.profile-grid{gap:24px}}
+@media(max-width:700px){.stat-card{padding:15px}.heading-actions,.top-tools,.filters,.row-actions{flex-wrap:wrap;max-width:100%}.form-grid>*{min-width:0}.panel-header{flex-wrap:wrap}.topbar-actions{gap:5px}.qw-marketing-main{gap:32px}.button,.qw-cta,.qw-cta-outline{min-height:44px}.pickup-warning span,.calendar-request-date{min-width:0}.sidebar{max-width:calc(100vw - 24px)}}
+@media(max-width:380px){.page{padding-inline:12px}.stat-grid{gap:8px}.stat-card{padding:12px}.stat-card .stat-caption{font-size:11px}.topbar{padding-inline:8px}.topbar-left{gap:5px}.topbar-actions{gap:3px}.topbar .icon-button{width:34px;height:38px}.qw-marketing-header{gap:4px;padding-inline:10px}.qw-marketing-main{padding-inline:15px}.qw-marketing-intro h1{font-size:34px}.qw-marketing-tools{gap:3px}.calendar-summary>div{padding:9px;min-width:0}.review-meta{grid-template-columns:1fr}.review-button-pair .button{min-width:0}.calendar-request-date{padding:10px}.calendar-request-row>*{max-width:100%}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.qw-ambient::before,dialog[open],.toast,.qw-theme-changing :is([data-action="theme"],#themeButton) svg{animation:none}.qw-theme-changing *,.qw-theme-changing .qw-ambient::before,.stat-card-link,.nav-item,.button,.row-action,.sidebar{transition:none}.stat-card-link:hover{transform:none}}
+/* Preserve the distinction between primary and secondary marketing actions. */
+.qw-cta.qw-cta-outline{background:var(--surface);color:var(--green-deep);box-shadow:none;border-color:var(--green-mid)}
+.qw-cta.qw-cta-outline:hover{background:var(--green-soft);color:var(--green-deep)}
+.qw-feature-panel{border-radius:var(--radius-panel);box-shadow:var(--card-shadow)}
+/* Keep compact screens usable without concealing existing actions. */
+@media(max-width:420px){
+  .topbar{height:auto;min-height:73px;flex-wrap:wrap;gap:8px;padding-block:10px}
+  .topbar-left{flex:1;min-width:0}.location-label{min-width:0}.location-label strong{overflow-wrap:anywhere}
+  .topbar-actions{flex-wrap:wrap;justify-content:flex-end}.topbar-divider{display:none}
+  .topbar .icon-button,.topbar .top-install-button,.topbar .top-auth-button{min-height:40px;min-width:36px}
+  .stat-top{gap:5px;align-items:flex-start}.stat-top span:first-child{min-width:0;overflow-wrap:anywhere}
+  .calendar-summary{gap:6px}.calendar-summary>div{overflow-wrap:anywhere}
+  .qw-marketing-tools{flex-shrink:0}.qw-marketing-brand{min-width:0}
+}

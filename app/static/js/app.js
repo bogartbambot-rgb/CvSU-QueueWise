@@ -44,14 +44,36 @@ function toast(message, error=false) {
 }
 function openModal(id) { const modal = document.getElementById(id); if (modal && !modal.open) modal.showModal(); }
 function closeModal(id) { const modal = document.getElementById(id); if (modal?.open) modal.close(); }
+let themeTransitionTimer;
+function syncThemeControls() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const label = `Switch to ${dark?'light':'dark'} mode`;
+  for (const control of [$('#themeButton'), ...$$('[data-action="theme"]')]) {
+    if (!control) continue;
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    const use = $('svg use', control);
+    if (use) use.setAttribute('href', `#i-${dark?'sun':'moon'}`);
+  }
+}
 function setTheme(theme) {
   const actual = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = actual;
+  const root = document.documentElement;
+  if (root.dataset.theme !== actual && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    root.classList.add('qw-theme-changing');
+    clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = setTimeout(() => root.classList.remove('qw-theme-changing'), 360);
+  }
+  root.dataset.theme = actual;
   try { localStorage.setItem('queuewise_theme', actual); } catch {}
-  $('#themeIcon').innerHTML = `<use href="#i-${actual==='dark'?'sun':'moon'}"></use>`;
-  $('#themeButton').title = `Switch to ${actual==='dark'?'light':'dark'} mode`;
-  document.querySelector('meta[name="theme-color"]').content = actual === 'dark' ? '#101c16' : '#155c38';
+  syncThemeControls();
+  document.querySelector('meta[name="theme-color"]').content = actual === 'dark' ? '#101916' : '#155c38';
 }
+function updateAmbientMotion() {
+  document.documentElement.classList.toggle('qw-motion-paused', document.hidden);
+}
+document.addEventListener('visibilitychange', updateAmbientMotion);
+updateAmbientMotion();
 function updateInstallUI() {
   const installed = state.isInstalled || window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   for (const id of ['installButton', 'sidebarInstallButton']) {
@@ -164,6 +186,7 @@ async function render() {
       : view==='notifications' ? notificationsPage() : isDetailView(view) ? dashboardDetailPage(view) : profilePage();
     target.innerHTML = html;
     updateChrome();
+    syncThemeControls();
     if (view==='login' && !state.user) {
       $('#loginModalContent').innerHTML=loginModalMarkup();
       openModal('loginModal');
