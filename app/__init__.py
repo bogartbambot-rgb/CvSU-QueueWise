@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, time, timezone
 import json
+import io
+import warnings
 import hmac
 import hashlib
 import logging
@@ -18,6 +20,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from .algorithms import CATEGORIES, DOCUMENT_TYPES, QueueEngine
@@ -169,7 +173,7 @@ def require_requester(request: Request):
     if not isinstance(user_id, int):
         fail(401, 'Student or alumni login required.')
     with connect(request.app.state.db_path) as db:
-        user = db.execute('SELECT id,full_name,account_type,student_number,email,email_verified_at FROM portal_users WHERE id=?', (user_id,)).fetchone()
+        user = db.execute('SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version FROM portal_users WHERE id=?', (user_id,)).fetchone()
     if user is None or not user['email_verified_at']:
         fail(401, 'Session expired or email unverified. Please sign in after verification.')
     return dict(user)
@@ -199,7 +203,7 @@ def validated_password(value: str):
 def public_user(user):
     return {'id': user['id'], 'role': user['account_type'],
             'display_name': user['full_name'], 'email': user['email'],
-            'student_number': user['student_number']}
+            'student_number': user['student_number'], 'photo_version': user['photo_version']}
 
 
 def require_staff(request: Request):
@@ -207,7 +211,7 @@ def require_staff(request: Request):
     if not isinstance(user_id, int):
         fail(401, 'Registrar login required.')
     with connect(request.app.state.db_path) as db:
-        user = db.execute('SELECT id,username,display_name FROM users WHERE id=?', (user_id,)).fetchone()
+        user = db.execute('SELECT id,username,display_name,photo_version FROM users WHERE id=?', (user_id,)).fetchone()
     if user is None:
         fail(401, 'Session expired. Please sign in again.')
     return dict(user)
@@ -363,6 +367,16 @@ def read_staff_snapshot(db) -> dict:
     engine.refresh(now().date())
     persist_scores(db, records)
     ranked = engine.ranked()
+    # Only the authenticated registrar snapshot carries requester photo metadata.
+    # Match by verified account ID, never by display name or student number.
+    versions = {row['id']: row['photo_version'] for row in db.execute("""
+        SELECT p.id, p.photo_version FROM portal_users p
+        WHERE p.photo_version IS NOT NULL AND p.profile_photo IS NOT NULL
+          AND p.email_verified_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM requests r WHERE r.portal_user_id=p.id)
+    """)}
+    for record in records:
+        record['requester_photo_version'] = versions.get(record.get('portal_user_id'))
     all_records = sorted(records, key=lambda rec: rec['arrival_number'], reverse=True)
     active_records = [r for r in records if not r.get('cancelled_at') and not r.get('declined_at')]
     counts = {status: sum(r['status'] == status for r in active_records)
@@ -471,7 +485,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         user = None
         if isinstance(request.session.get('staff_id'), int):
             with connect(database) as db:
-                record = db.execute('SELECT id,username,display_name FROM users WHERE id=?',
+                record = db.execute('SELECT id,username,display_name,photo_version FROM users WHERE id=?',
                                     (request.session['staff_id'],)).fetchone()
                 if record:
                     user = dict(record) | {'role': 'Registrar'}
@@ -480,7 +494,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         elif isinstance(request.session.get('portal_user_id'), int):
             with connect(database) as db:
                 record = db.execute(
-                    'SELECT id,full_name,account_type,student_number,email,email_verified_at FROM portal_users WHERE id=?',
+                    'SELECT id,full_name,account_type,student_number,email,email_verified_at,photo_version FROM portal_users WHERE id=?',
                     (request.session['portal_user_id'],)
                 ).fetchone()
                 if record and record['email_verified_at']:
@@ -506,7 +520,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         request.session['staff_id'] = user['id']
         request.session['csrf'] = secrets.token_urlsafe(32)
         return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'],
-                'user': {'id': user['id'], 'username': user['username'], 'display_name': user['display_name'], 'role': 'Registrar'}}
+                'user': {'id': user['id'], 'username': user['username'], 'display_name': user['display_name'], 'role': 'Registrar', 'photo_version': user['photo_version']}}
 
     @app.post('/api/auth/register', status_code=201, dependencies=[Depends(require_csrf)])
     def register_requester(payload: RegisterPayload, request: Request):
@@ -655,6 +669,64 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'],
                 'user': public_user(user)}
 
+    def profile_account(request: Request):
+        if isinstance(request.session.get('staff_id'), int):
+            return 'users', require_staff(request)['id']
+        return 'portal_users', require_requester(request)['id']
+
+    def normalize_profile_photo(raw: bytes) -> bytes:
+        # Never serve original uploads. Decode, resize, discard metadata and
+        # encode as a fixed JPEG format. Limit both compressed and decoded size.
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', Image.DecompressionBombWarning)
+                with Image.open(io.BytesIO(raw)) as image:
+                    if image.format not in ('JPEG', 'PNG', 'WEBP'):
+                        fail(400, 'Choose a JPG, PNG or WebP image.')
+                    if image.width * image.height > 20_000_000 or image.width < 1 or image.height < 1:
+                        fail(400, 'Image dimensions are too large. Choose a smaller photo.')
+                    image = ImageOps.exif_transpose(image)
+                    image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                    rgba = image.convert('RGBA')
+                    clean = Image.new('RGB', rgba.size, 'white')
+                    clean.paste(rgba, mask=rgba.getchannel('A'))
+                    output = io.BytesIO()
+                    clean.save(output, 'JPEG', quality=88, optimize=True)
+                    return output.getvalue()
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+            fail(400, 'Invalid or unsupported image. Choose a valid JPG, PNG or WebP photo.')
+
+    @app.get('/api/profile/photo')
+    def get_profile_photo(account=Depends(profile_account)):
+        table, account_id = account
+        with connect(database) as db:
+            row = db.execute(f'SELECT profile_photo FROM {table} WHERE id=?', (account_id,)).fetchone()
+        if not row or not row['profile_photo']:
+            fail(404, 'No profile photo uploaded.')
+        return Response(row['profile_photo'], media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+
+    @app.put('/api/profile/photo', dependencies=[Depends(require_csrf)])
+    async def upload_profile_photo(request: Request, account=Depends(profile_account)):
+        table, account_id = account
+        maximum = 5 * 1024 * 1024
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > maximum:
+                fail(413, 'Profile photo must be 5 MB or smaller.')
+            raw.extend(chunk)
+        photo = await run_in_threadpool(normalize_profile_photo, bytes(raw))
+        version = secrets.token_hex(16)
+        with connect(database) as db:
+            db.execute(f'UPDATE {table} SET profile_photo=?, photo_version=? WHERE id=?', (photo, version, account_id))
+        return {'message': 'Profile photo updated.', 'photo_version': version}
+
+    @app.delete('/api/profile/photo', dependencies=[Depends(require_csrf)])
+    def remove_profile_photo(account=Depends(profile_account)):
+        table, account_id = account
+        with connect(database) as db:
+            db.execute(f'UPDATE {table} SET profile_photo=NULL, photo_version=NULL WHERE id=?', (account_id,))
+        return {'message': 'Profile photo removed.', 'photo_version': None}
+
     @app.get('/api/my/requests')
     def my_requests(user=Depends(require_requester)):
         with connect(database) as db:
@@ -789,6 +861,21 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                             'submitted_at': record['submission_date'], 'updated_at': record['updated_at'],
                             'processed_at': record['processed_at'], 'claimed_at': record.get('claimed_at')},
                 'events': events}
+
+    @app.get('/api/admin/requester-photo/{account_id}')
+    def registrar_requester_photo(account_id: int, user=Depends(require_staff)):
+        # Registrar may view only photos belonging to verified accounts with a
+        # submitted request. No public/static URL or client-supplied name lookup.
+        if not 0 < account_id <= 2**63 - 1:
+            fail(404, 'No requester photo available.')
+        with connect(database) as db:
+            row = db.execute("""SELECT p.profile_photo FROM portal_users p
+                WHERE p.id=? AND p.email_verified_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM requests r WHERE r.portal_user_id=p.id)""",
+                (account_id,)).fetchone()
+        if not row or not row['profile_photo']:
+            fail(404, 'No requester photo available.')
+        return Response(row['profile_photo'], media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/admin/requests')
     def get_requests(request: Request, user=Depends(require_staff)):
@@ -1117,6 +1204,13 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
 
     @app.post('/api/admin/change-password', dependencies=[Depends(require_csrf)])
     def change_password(payload: ChangePassword, request: Request, user=Depends(require_staff)):
+        return update_account_password(payload, request, 'users', user['id'])
+
+    @app.post('/api/my/change-password', dependencies=[Depends(require_csrf)])
+    def change_requester_password(payload: ChangePassword, request: Request, user=Depends(require_requester)):
+        return update_account_password(payload, request, 'portal_users', user['id'])
+
+    def update_account_password(payload, request, table, account_id):
         new = payload.new_password
         if (len(new) < 10 or len(new) > 128 or not re.search(r'[a-z]', new)
                 or not re.search(r'[A-Z]', new) or not re.search(r'\d', new)
@@ -1127,10 +1221,10 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         with connect(database) as db:
             db.execute('BEGIN IMMEDIATE')
             try:
-                row = db.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()
+                row = db.execute(f'SELECT password_hash FROM {table} WHERE id=?', (account_id,)).fetchone()
                 if not verify_password(payload.current_password, row['password_hash']):
                     fail(400, 'Current password is incorrect.')
-                db.execute('UPDATE users SET password_hash=? WHERE id=?', (hash_password(new), user['id']))
+                db.execute(f'UPDATE {table} SET password_hash=? WHERE id=?', (hash_password(new), account_id))
                 db.execute('COMMIT')
             except Exception:
                 db.execute('ROLLBACK')

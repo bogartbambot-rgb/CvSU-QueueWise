@@ -119,6 +119,13 @@ def init_database(path: str, demo_password: str):
                 is_read INTEGER NOT NULL DEFAULT 0
             );
         ''')
+        # Profile images are stored with the account, in the existing persistent DB.
+        for table in ('users', 'portal_users'):
+            account_columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
+            if 'profile_photo' not in account_columns:
+                db.execute(f'ALTER TABLE {table} ADD COLUMN profile_photo BLOB')
+            if 'photo_version' not in account_columns:
+                db.execute(f'ALTER TABLE {table} ADD COLUMN photo_version TEXT')
         # Non-destructive migration for older Railway/local SQLite databases.
         # Keep the four original status values intact. Pickup is recorded in
         # claimed_at/claimed_by, avoiding a destructive requests-table rebuild.
