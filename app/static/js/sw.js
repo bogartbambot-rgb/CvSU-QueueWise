@@ -1,6 +1,20 @@
 /* Only static files and a generic offline screen are cached. Never cache API/private data. */
-const CACHE = 'queuewise-shell-v1126-ui1';
-const SHELL = ['/','/offline','/static/css/styles.css','/static/css/auth.css','/static/css/marketing.css','/static/icons/queuewise-logo.png','/static/js/app.js','/static/js/app.js?v=1.12.6-ui1','/static/js/theme-init.js?v=1.12.6-ui1','/static/css/premium.css?v=1.12.6-ui1','/static/css/styles.css?v=1.12.6','/static/css/auth.css?v=1.12.6','/static/css/marketing.css?v=1.12.6','/static/icons/icon-192.png','/static/icons/icon-512.png','/static/icons/apple-touch-icon.png','/manifest.webmanifest'];
+const CACHE = 'queuewise-shell-v1126-ui2';
+const SHELL = [
+  '/',
+  '/offline',
+  '/static/css/styles.css',
+  '/static/css/auth.css',
+  '/static/css/marketing.css',
+  '/static/css/ui-overhaul.css',
+  '/static/js/theme-init.js',
+  '/static/js/app.js',
+  '/static/icons/queuewise-logo.png',
+  '/static/icons/icon-192.png',
+  '/static/icons/icon-512.png',
+  '/static/icons/apple-touch-icon.png',
+  '/manifest.webmanifest'
+];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });

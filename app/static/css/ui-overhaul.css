@@ -1,0 +1,927 @@
+/* ==========================================================================
+   QueueWise Premium UI/UX Overhaul Layer (v1.12.6-ui2)
+   - Centralized light & dark design tokens (WCAG 2.2 AA contrast verified)
+   - Layered charcoal/forest-slate dark palette (zero pure-black, zero white patches)
+   - View Transition API circular reveal + coordinated CSS fallback
+   - Lightweight GPU-composited interactive live ambient background (all roles)
+   - 4px / 8px spacing rhythm, component hierarchy, micro-interactions
+   - Full responsive coverage (320px to 1920px) & reduced-motion accessibility
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Typography & spacing scale (4px / 8px rhythm) */
+  --font-sans: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+
+  /* Light Mode — Institutional Emerald + Warm Porcelain */
+  --canvas: #f2f7f4;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f6faf7;
+  --sidebar: rgba(251, 253, 251, 0.94);
+  --sidebar-border: #dce8df;
+  --header: rgba(255, 255, 255, 0.86);
+  --input: #ffffff;
+  --input-border: #c8d8cd;
+  --hover: #edf5ef;
+  --line: #dfe9e2;
+  --line-strong: #c4d7ca;
+
+  /* High-contrast light typography */
+  --text: #0f2419;
+  --text-soft: #3c5648;
+  --muted: #52695d;
+  --text-muted: #52695d;
+
+  /* Institutional Emerald Palette */
+  --green: #14663c;
+  --green-deep: #0c4829;
+  --green-mid: #1a7846;
+  --green-bright: #249257;
+  --green-soft: #e4f3e9;
+  --green-tint: #eef7f1;
+  --green-ring: rgba(26, 120, 70, 0.24);
+
+  /* Semantic surfaces & inks (WCAG AA >= 4.5:1) */
+  --danger-bg: #fef0ee;
+  --danger-border: #efb8b0;
+  --danger-text: #942a21;
+  --warn-bg: #fff6e0;
+  --warn-border: #e7c985;
+  --warn-text: #7d4c05;
+  --info-bg: #eaf2ff;
+  --info-border: #bad3fa;
+  --info-text: #1d4e8f;
+  --purple-bg: #f0eeff;
+  --purple-border: #cdc7f8;
+  --purple-text: #493f9e;
+  --neutral-bg: #edf1ee;
+  --neutral-border: #cfd9d2;
+  --neutral-text: #3d5045;
+
+  /* Layered Elevation */
+  --card-shadow: 0 1px 2px rgba(12, 46, 28, 0.04), 0 8px 24px -6px rgba(12, 46, 28, 0.06);
+  --card-shadow-hover: 0 4px 12px rgba(12, 46, 28, 0.07), 0 16px 34px -8px rgba(12, 46, 28, 0.12);
+  --shadow-lg: 0 24px 72px rgba(8, 32, 19, 0.24);
+
+  /* Ambient Live Background Tokens */
+  --bg-orb-1: rgba(28, 136, 80, 0.14);
+  --bg-orb-2: rgba(16, 114, 88, 0.11);
+  --bg-orb-3: rgba(196, 160, 58, 0.08);
+  --bg-grid-line: rgba(15, 72, 42, 0.036);
+  --bg-spotlight: rgba(26, 120, 70, 0.085);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+  --dur-theme: 360ms;
+}
+
+/* ==========================================================================
+   Dark Mode — Ground-Up Layered Forest-Slate Surfaces (WCAG 2.2 AA)
+   ========================================================================== */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Layered deep forest-slate (no harsh pure black #000) */
+  --canvas: #0c1411;
+  --surface: #131f1a;
+  --surface-elevated: #192822;
+  --surface-subtle: #101a16;
+  --sidebar: rgba(15, 25, 21, 0.94);
+  --sidebar-border: #23362d;
+  --header: rgba(15, 25, 21, 0.86);
+  --input: #0e1814;
+  --input-border: #2c4338;
+  --hover: #1d3027;
+  --line: #23372e;
+  --line-strong: #334f42;
+
+  /* Crisp, comfortable dark-mode ink hierarchy */
+  --text: #ecf6ef;
+  --text-soft: #b8ccbf;
+  --muted: #93ab9c;
+  --text-muted: #93ab9c;
+
+  /* Luminous Institutional Emerald Accents */
+  --green: #43c27d;
+  --green-deep: #7ee3ab;
+  --green-mid: #3bb674;
+  --green-bright: #5ad691;
+  --green-soft: #173425;
+  --green-tint: #13271d;
+  --green-ring: rgba(67, 194, 125, 0.34);
+
+  /* Balanced Semantic Dark Badges & Alerts (high readability, zero glare) */
+  --danger-bg: #321918;
+  --danger-border: #6e3531;
+  --danger-text: #ffb0a8;
+  --warn-bg: #2e2412;
+  --warn-border: #6e5525;
+  --warn-text: #ffd67a;
+  --info-bg: #15253a;
+  --info-border: #2f517a;
+  --info-text: #a6ceff;
+  --purple-bg: #23203d;
+  --purple-border: #4b4482;
+  --purple-text: #cfc7ff;
+  --neutral-bg: #1c2822;
+  --neutral-border: #34473d;
+  --neutral-text: #c7d6cc;
+
+  /* Controlled dark elevation with hairline top light */
+  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 10px 30px rgba(0, 0, 0, 0.30);
+  --card-shadow-hover: 0 1px 0 rgba(126, 227, 171, 0.10) inset, 0 16px 38px rgba(0, 0, 0, 0.44);
+  --shadow-lg: 0 28px 84px rgba(0, 0, 0, 0.68);
+
+  /* Subtle dark aurora ambient tokens */
+  --bg-orb-1: rgba(44, 172, 106, 0.16);
+  --bg-orb-2: rgba(22, 138, 124, 0.13);
+  --bg-orb-3: rgba(188, 152, 62, 0.08);
+  --bg-grid-line: rgba(126, 227, 171, 0.042);
+  --bg-spotlight: rgba(67, 194, 125, 0.095);
+}
+
+/* ==========================================================================
+   Global Base, Typography & Coordinated Theme Transitions
+   ========================================================================== */
+body {
+  font-family: var(--font-sans);
+  background: var(--canvas);
+  color: var(--text);
+  overflow-x: clip;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: var(--dur-theme) !important;
+  transition-timing-function: var(--ease-out) !important;
+}
+
+/* View Transition API circular reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* High-visibility keyboard focus rings */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2.5px solid var(--green-bright);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Interactive Live Ambient Background (Admin, Student, Alumni & Public)
+   ========================================================================== */
+.qw-live-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.qw-live-bg__orb,
+.qw-live-bg__grid,
+.qw-live-bg__spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.qw-live-bg__grid {
+  background-image:
+    linear-gradient(to right, var(--bg-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--bg-grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 28%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 28%, #000 35%, transparent 100%);
+}
+
+.qw-live-bg__orb {
+  inset: auto;
+  border-radius: 50%;
+  filter: blur(72px);
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.qw-live-bg__orb--one {
+  width: min(56vw, 680px);
+  height: min(56vw, 680px);
+  top: -18%;
+  left: -10%;
+  background: radial-gradient(circle, var(--bg-orb-1) 0%, transparent 70%);
+  animation: qwFloatOne 26s ease-in-out infinite alternate;
+}
+
+.qw-live-bg__orb--two {
+  width: min(50vw, 620px);
+  height: min(50vw, 620px);
+  right: -12%;
+  bottom: -16%;
+  background: radial-gradient(circle, var(--bg-orb-2) 0%, transparent 72%);
+  animation: qwFloatTwo 32s ease-in-out infinite alternate;
+}
+
+.qw-live-bg__orb--three {
+  width: min(38vw, 460px);
+  height: min(38vw, 460px);
+  top: 40%;
+  left: 48%;
+  background: radial-gradient(circle, var(--bg-orb-3) 0%, transparent 72%);
+  animation: qwFloatThree 38s ease-in-out infinite alternate;
+}
+
+.qw-live-bg__spotlight {
+  opacity: 0;
+  transition: opacity 420ms ease;
+  background: radial-gradient(
+    520px circle at var(--pointer-x, 50%) var(--pointer-y, 30%),
+    var(--bg-spotlight),
+    transparent 65%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body.qw-pointer-active .qw-live-bg__spotlight {
+    opacity: 1;
+  }
+}
+
+/* Subtle role-specific background accent tuning */
+body[data-portal="registrar"] .qw-live-bg {
+  --bg-orb-2: rgba(20, 120, 92, 0.14);
+}
+body[data-portal="alumni"] .qw-live-bg {
+  --bg-orb-2: rgba(26, 134, 130, 0.15);
+}
+
+/* Pause background motion when browser tab is hidden */
+html.qw-bg-paused .qw-live-bg__orb {
+  animation-play-state: paused !important;
+}
+
+@keyframes qwFloatOne {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(5vw, 4vh, 0) scale(1.06); }
+  100% { transform: translate3d(2vw, 9vh, 0) scale(0.96); }
+}
+@keyframes qwFloatTwo {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(-6vw, -5vh, 0) scale(1.08); }
+  100% { transform: translate3d(-3vw, -10vh, 0) scale(0.95); }
+}
+@keyframes qwFloatThree {
+  0%   { transform: translate3d(-20%, -10%, 0) scale(0.95); }
+  100% { transform: translate3d(12%, 14%, 0) scale(1.08); }
+}
+
+/* Ensure functional shell sits cleanly above the live background */
+.app-shell {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+.app-shell.marketing-screen,
+.app-shell.auth-screen,
+.qw-marketing-page,
+.qw-register-page,
+.auth-landing {
+  background: transparent;
+}
+
+/* ==========================================================================
+   Sidebar, Topbar & Navigation Polish
+   ========================================================================== */
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--sidebar-border);
+  padding: 24px 14px 16px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.sidebar-head {
+  padding: 0 10px 22px;
+}
+
+.campus-card {
+  background: var(--green-tint);
+  border: 1px solid var(--line);
+  margin: 0 4px 24px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+}
+.campus-icon {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+}
+
+.topbar {
+  background: var(--header);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  height: 76px;
+  min-height: 76px;
+}
+
+.nav-item {
+  position: relative;
+  padding: 11px 13px;
+  border-radius: 10px;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.nav-item:hover {
+  background: var(--hover);
+  color: var(--green-deep);
+}
+.nav-item.active {
+  background: var(--green-soft);
+  color: var(--green-deep);
+  box-shadow: inset 3px 0 0 var(--green-mid);
+}
+.nav-counter {
+  background: var(--green-soft);
+  color: var(--green-deep);
+  border: 1px solid var(--line-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fix dark-mode hardcoded light surface on sidebar help card */
+.sidebar-help {
+  background: linear-gradient(145deg, var(--green-tint), var(--surface-elevated));
+  border: 1px solid var(--line);
+  color: var(--text);
+  margin: 0 4px 16px;
+  padding: 16px;
+}
+.help-spark {
+  background: var(--green-soft);
+  color: var(--green-deep);
+}
+.sidebar-help p {
+  color: var(--text-soft);
+}
+.inline-link {
+  color: var(--green-deep);
+}
+
+/* Topbar controls & account chip */
+.icon-button:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--green-deep);
+}
+.top-install-button,
+.top-auth-button {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.top-install-button:hover,
+.top-auth-button:hover {
+  background: var(--green-soft);
+  border-color: var(--green-mid);
+  color: var(--green-deep);
+}
+.account-chip {
+  padding: 4px 8px 4px 4px;
+  border-radius: 12px;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.account-chip:hover {
+  background: var(--hover);
+}
+.avatar {
+  background: var(--green-soft);
+  color: var(--green-deep);
+  border: 1px solid var(--line-strong);
+}
+
+/* Animated Sun / Moon Theme Toggle */
+#themeButton svg,
+[data-action="theme"] svg {
+  transition: transform 380ms var(--ease-out), opacity 220ms ease;
+}
+html.theme-spinning #themeButton svg,
+html.theme-spinning [data-action="theme"] svg {
+  transform: rotate(180deg) scale(0.76);
+}
+
+/* ==========================================================================
+   Buttons, Cards, Panels & Role Hero Banners
+   ========================================================================== */
+.button {
+  border-radius: 10px;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.button:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+.button.primary {
+  background: linear-gradient(135deg, #12663b, #1d8650);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 14px rgba(18, 102, 59, 0.22);
+}
+.button.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0e5832, #167443);
+  box-shadow: 0 8px 20px rgba(18, 102, 59, 0.28);
+}
+:root[data-theme="dark"] .button.primary {
+  background: linear-gradient(135deg, #27a362, #38bc76);
+  color: #06180f;
+  box-shadow: 0 6px 18px rgba(42, 168, 102, 0.24);
+}
+:root[data-theme="dark"] .button.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #32b470, #46cc85);
+}
+.button.white {
+  background: #ffffff;
+  color: #0d502e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+.button.white:hover:not(:disabled) {
+  background: #f0faf3;
+}
+.button.outline {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.button.outline:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--green-mid);
+  color: var(--green-deep);
+}
+.button.light {
+  background: var(--green-soft);
+  border-color: var(--line);
+  color: var(--green-deep);
+}
+.button.light:hover:not(:disabled) {
+  border-color: var(--green-mid);
+}
+
+/* Logout / Destructive actions */
+.top-auth-button.signed-in,
+.side-action[data-action="logout"] {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+}
+.top-auth-button.signed-in:hover,
+.side-action[data-action="logout"]:hover {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.side-action {
+  background: var(--surface-elevated);
+  border-color: var(--line);
+}
+
+/* Hero & Role Banners */
+.hero {
+  background: linear-gradient(118deg, #0b4a2c 0%, #146a3f 54%, #1f8a52 100%);
+  box-shadow: 0 16px 36px -10px rgba(11, 74, 44, 0.28);
+}
+:root[data-theme="dark"] .hero {
+  background: linear-gradient(120deg, #0d3623 0%, #144f33 55%, #1c6a43 100%);
+  border: 1px solid rgba(126, 227, 171, 0.20);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+}
+:root[data-theme="dark"] .requester-banner {
+  background: linear-gradient(118deg, #0d3b26 0%, #185e3d 100%);
+  border: 1px solid rgba(126, 227, 171, 0.20);
+}
+:root[data-theme="dark"] .requester-banner.alumni-portal {
+  background: linear-gradient(118deg, #0f3230 0%, #185c56 100%);
+}
+:root[data-theme="dark"] .art-page {
+  background: #172a21;
+  border: 1px solid rgba(126, 227, 171, 0.22);
+}
+:root[data-theme="dark"] .art-line {
+  background: #274236;
+}
+:root[data-theme="dark"] .art-small {
+  background: #1a3327;
+  color: #70dea2;
+}
+:root[data-theme="dark"] .art-check {
+  background: #1a4731;
+  color: #82e8b0;
+}
+
+/* Stat Cards & Clickable Drill-Down Cards */
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+  transition: transform var(--dur-med) var(--ease-out), border-color var(--dur-fast) ease, box-shadow var(--dur-med) var(--ease-out);
+}
+.stat-card strong {
+  font-variant-numeric: tabular-nums;
+}
+.stat-card-link:hover {
+  transform: translateY(-3px);
+  border-color: var(--green-mid);
+  box-shadow: var(--card-shadow-hover);
+}
+.stat-card-link:focus-visible {
+  outline: 3px solid var(--green-bright);
+  outline-offset: 3px;
+}
+.stat-card:nth-child(2) .stat-icon { background: var(--warn-bg); color: var(--warn-text); }
+.stat-card:nth-child(3) .stat-icon { background: var(--info-bg); color: var(--info-text); }
+.stat-card:nth-child(4) .stat-icon { background: var(--green-soft); color: var(--green-deep); }
+
+/* Panels & Admin Welcome / Role Info Cards */
+.panel,
+.admin-welcome,
+.role-info-row {
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+}
+
+/* ==========================================================================
+   Tables, Badges & Status Indicators (WCAG 2.2 AA in Light & Dark)
+   ========================================================================== */
+.data-table th {
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.data-table tbody tr {
+  transition: background-color var(--dur-fast) ease;
+}
+.data-table tr:hover td {
+  background: var(--hover);
+}
+.row-action {
+  border-color: var(--line-strong);
+  background: var(--surface-elevated);
+  color: var(--text);
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.row-action:hover {
+  background: var(--green-soft);
+  border-color: var(--green-mid);
+  color: var(--green-deep);
+}
+
+/* Unified Semantic Status Badges */
+.badge {
+  background: var(--neutral-bg);
+  color: var(--neutral-text);
+  border: 1px solid var(--neutral-border);
+  padding: 5px 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.status-Pending               { background: var(--warn-bg);    color: var(--warn-text);    border-color: var(--warn-border); }
+.status-Processing            { background: var(--info-bg);    color: var(--info-text);    border-color: var(--info-border); }
+.status-Awaiting-Approval     { background: var(--warn-bg);    color: var(--warn-text);    border-color: var(--warn-border); }
+.status-Ready-for-Release     { background: var(--purple-bg);  color: var(--purple-text);  border-color: var(--purple-border); }
+.status-Pickup-Scheduled      { background: var(--info-bg);    color: var(--info-text);    border-color: var(--info-border); }
+.status-Approved,
+.status-Processed,
+.status-Claimed               { background: var(--green-soft); color: var(--green-deep);   border-color: var(--line-strong); }
+.status-Declined              { background: var(--danger-bg);  color: var(--danger-text);  border-color: var(--danger-border); }
+.status-Cancelled             { background: var(--neutral-bg); color: var(--neutral-text); border-color: var(--neutral-border); }
+.status-Missed-Pickup         { background: var(--warn-bg);    color: var(--warn-text);    border-color: var(--warn-border); }
+.status-Reschedule-Requested  { background: var(--info-bg);    color: var(--info-text);    border-color: var(--info-border); }
+
+/* ==========================================================================
+   Forms, Inputs, Alerts, Calendars, Modals & Notifications
+   ========================================================================== */
+.form-label input,
+.form-label select,
+.form-grid textarea,
+.filter-input,
+.filter-select,
+.review-actions input[type="datetime-local"],
+.review-actions textarea,
+.cancel-dialog textarea,
+.qw-login-form .form-label input,
+.qw-register-form .form-label input:not([type="checkbox"]) {
+  background: var(--input);
+  color: var(--text);
+  border-color: var(--input-border);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+.form-label input:focus,
+.form-label select:focus,
+.form-grid textarea:focus,
+.filter-input:focus,
+.filter-select:focus,
+.review-actions input[type="datetime-local"]:focus,
+.review-actions textarea:focus,
+.cancel-dialog textarea:focus,
+.qw-login-form .form-label input:focus,
+.qw-register-form .form-label input:focus {
+  border-color: var(--green-bright);
+  box-shadow: 0 0 0 3.5px var(--green-ring);
+}
+
+.form-label input::placeholder,
+.filter-input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.88;
+}
+
+.form-label input[readonly],
+.form-label select:disabled {
+  background: var(--surface-subtle);
+  color: var(--text-soft);
+}
+
+.form-label .required {
+  color: var(--danger-text);
+}
+
+/* Segmented switches & tab bars */
+.tab-bar,
+.my-request-switch {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+}
+.my-request-switch button.selected {
+  background: var(--surface-elevated);
+  color: var(--green-deep);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Alerts, Warnings & Validation */
+.auth-error,
+.decision-alert {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-left: 3.5px solid var(--danger-text);
+  color: var(--danger-text);
+}
+.registrar-validation-note {
+  color: var(--muted);
+}
+.registrar-validation-note.is-invalid {
+  color: var(--danger-text);
+}
+.pickup-warning {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+.qw-verify-note {
+  border-color: var(--line-strong);
+  background: var(--green-tint);
+  color: var(--green-deep);
+}
+.feed-entry.unread .feed-icon {
+  background: var(--green-soft);
+  box-shadow: inset 0 0 0 1px var(--green-mid);
+}
+.success-check {
+  background: var(--green-soft);
+  color: var(--green-deep);
+}
+.success-id {
+  border-color: var(--green-mid);
+}
+
+/* Compact Date Needed Calendar Dark Mode Polish */
+.needed-date-box {
+  border-color: var(--line-strong);
+  background: linear-gradient(115deg, var(--green-tint), var(--surface-elevated));
+}
+.needed-day.is-selected,
+.needed-day.is-selected:hover {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+}
+:root[data-theme="dark"] .needed-day.is-selected,
+:root[data-theme="dark"] .needed-day.is-selected:hover {
+  color: #06180f;
+}
+
+/* Modals & Animated Entrance */
+.modal,
+.qw-login-modal,
+.qw-privacy-modal {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.modal[open],
+.qw-login-modal[open],
+.qw-privacy-modal[open] {
+  animation: qwModalIn 220ms var(--ease-out);
+}
+.modal::backdrop,
+.qw-login-modal::backdrop,
+.qw-privacy-modal::backdrop {
+  background: rgba(5, 16, 11, 0.64);
+  backdrop-filter: blur(5px);
+}
+.qw-popup-close {
+  background: var(--green-soft);
+  color: var(--green-deep);
+}
+.qw-popup-close:hover {
+  background: var(--hover);
+}
+@keyframes qwModalIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Animated Toasts */
+.toast {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  border-left: 4px solid var(--green-bright);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  animation: qwToastIn 240ms var(--ease-out);
+}
+.toast.error {
+  border-left-color: var(--danger-text);
+}
+.toast.error svg {
+  color: var(--danger-text);
+}
+@keyframes qwToastIn {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ==========================================================================
+   Public Marketing Landing, Login Modal & Registration Redesign
+   ========================================================================== */
+.qw-marketing-header {
+  background: var(--header);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.qw-mini-button,
+.qw-round-button {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  color: var(--green-deep);
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+.qw-feature-panel,
+.qw-register-card,
+.auth-frame,
+.auth-signin-card,
+.auth-install {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: var(--card-shadow);
+}
+.qw-feature-line,
+.auth-feature {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease;
+}
+.qw-feature-line:hover,
+.auth-feature:hover {
+  transform: translateY(-2px);
+  border-color: var(--green-mid);
+}
+.qw-login-tabs button.selected {
+  background: var(--surface-elevated);
+  color: var(--green-deep);
+}
+.register-role-option {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+.register-role-option:hover {
+  border-color: var(--green-mid);
+}
+.register-role-option.selected {
+  background: var(--green-soft);
+  border-color: var(--green-mid);
+}
+
+:root[data-theme="dark"] .qw-brand img,
+:root[data-theme="dark"] .qw-popup-brand img,
+:root[data-theme="dark"] .qw-legacy-auth-logo {
+  filter: brightness(1.45) contrast(1.06);
+}
+:root[data-theme="dark"] .qw-cta,
+:root[data-theme="dark"] .qw-top-signin {
+  background: linear-gradient(130deg, #27a362, #38bc76);
+  border-color: transparent;
+  color: #06180f;
+}
+:root[data-theme="dark"] .qw-cta:hover,
+:root[data-theme="dark"] .qw-top-signin:hover {
+  background: linear-gradient(130deg, #32b470, #46cc85);
+  color: #06180f;
+}
+:root[data-theme="dark"] .qw-cta-outline {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+  color: var(--green-deep);
+}
+:root[data-theme="dark"] .qw-cta-outline:hover {
+  background: var(--green-soft);
+  border-color: var(--green-mid);
+}
+
+/* Smooth page transitions */
+.page > * {
+  animation: qwPageFade 220ms var(--ease-out);
+}
+@keyframes qwPageFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ==========================================================================
+   Responsive Safeguards (320px to 1920px) & Reduced Motion
+   ========================================================================== */
+@media (max-width: 430px) {
+  .topbar { height: 68px; min-height: 68px; }
+  .page { padding: 16px 12px 28px; }
+  .stat-grid, .claim-stats, .admin-stat-grid { gap: 10px; }
+  .modal, .qw-login-modal, .qw-privacy-modal { max-width: calc(100vw - 16px); }
+}
+
+@media (max-width: 340px) {
+  .stat-grid, .mine-request-stats, .claim-stats, .admin-stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .qw-hero-buttons {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qw-live-bg__orb,
+  .modal[open],
+  .qw-login-modal[open],
+  .qw-privacy-modal[open],
+  .toast,
+  .page > * {
+    animation: none !important;
+  }
+  .qw-live-bg__spotlight {
+    display: none;
+  }
+  html.theme-transitioning,
+  html.theme-transitioning *,
+  html.theme-spinning #themeButton svg,
+  html.theme-spinning [data-action="theme"] svg {
+    transition: none !important;
+    transform: none !important;
+  }
+}

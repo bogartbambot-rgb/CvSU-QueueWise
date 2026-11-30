@@ -44,36 +44,55 @@ function toast(message, error=false) {
 }
 function openModal(id) { const modal = document.getElementById(id); if (modal && !modal.open) modal.showModal(); }
 function closeModal(id) { const modal = document.getElementById(id); if (modal?.open) modal.close(); }
-let themeTransitionTimer;
-function syncThemeControls() {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  const label = `Switch to ${dark?'light':'dark'} mode`;
-  for (const control of [$('#themeButton'), ...$$('[data-action="theme"]')]) {
-    if (!control) continue;
-    control.title = label;
-    control.setAttribute('aria-label', label);
-    const use = $('svg use', control);
-    if (use) use.setAttribute('href', `#i-${dark?'sun':'moon'}`);
-  }
-}
-function setTheme(theme) {
-  const actual = theme === 'dark' ? 'dark' : 'light';
-  const root = document.documentElement;
-  if (root.dataset.theme !== actual && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    root.classList.add('qw-theme-changing');
-    clearTimeout(themeTransitionTimer);
-    themeTransitionTimer = setTimeout(() => root.classList.remove('qw-theme-changing'), 360);
-  }
-  root.dataset.theme = actual;
+function applyThemeDom(actual) {
+  document.documentElement.dataset.theme = actual;
   try { localStorage.setItem('queuewise_theme', actual); } catch {}
-  syncThemeControls();
-  document.querySelector('meta[name="theme-color"]').content = actual === 'dark' ? '#101916' : '#155c38';
+  const nextIcon = actual === 'dark' ? 'sun' : 'moon';
+  const nextLabel = `Switch to ${actual === 'dark' ? 'light' : 'dark'} mode`;
+  const themeIcon = $('#themeIcon');
+  const themeBtn = $('#themeButton');
+  if (themeIcon) themeIcon.innerHTML = `<use href="#i-${nextIcon}"></use>`;
+  if (themeBtn) {
+    themeBtn.title = nextLabel;
+    themeBtn.setAttribute('aria-label', nextLabel);
+    themeBtn.setAttribute('aria-pressed', String(actual === 'dark'));
+  }
+  $$('[data-action="theme"]').forEach(btn => {
+    const useEl = btn.querySelector('use');
+    if (useEl) useEl.setAttribute('href', `#i-${nextIcon}`);
+    btn.setAttribute('aria-label', nextLabel);
+    btn.setAttribute('aria-pressed', String(actual === 'dark'));
+  });
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = actual === 'dark' ? '#0c1411' : '#155c38';
 }
-function updateAmbientMotion() {
-  document.documentElement.classList.toggle('qw-motion-paused', document.hidden);
+function setTheme(theme, triggerEl = null) {
+  const actual = theme === 'dark' ? 'dark' : 'light';
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const isSwitch = document.documentElement.dataset.theme && document.documentElement.dataset.theme !== actual;
+  if (!isSwitch || reduced) { applyThemeDom(actual); return; }
+  document.documentElement.classList.add('theme-spinning');
+  setTimeout(() => document.documentElement.classList.remove('theme-spinning'), 380);
+  if (typeof document.startViewTransition === 'function') {
+    const rect = triggerEl?.getBoundingClientRect?.();
+    const x = rect ? rect.left + rect.width / 2 : window.innerWidth - 60;
+    const y = rect ? rect.top + rect.height / 2 : 38;
+    const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    try {
+      const transition = document.startViewTransition(() => applyThemeDom(actual));
+      transition.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`] },
+          { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
+        );
+      }).catch(() => {});
+      return;
+    } catch {}
+  }
+  document.documentElement.classList.add('theme-transitioning');
+  applyThemeDom(actual);
+  setTimeout(() => document.documentElement.classList.remove('theme-transitioning'), 380);
 }
-document.addEventListener('visibilitychange', updateAmbientMotion);
-updateAmbientMotion();
 function updateInstallUI() {
   const installed = state.isInstalled || window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   for (const id of ['installButton', 'sidebarInstallButton']) {
@@ -138,6 +157,8 @@ function updateChrome() {
   $('#topName').textContent = state.user?.display_name || 'Guest portal';
   $('#topRole').textContent = isStaff()?'Registrar administrator':isRequester()?`${state.user.role} Portal · Verified`:'Student / Alumni';
   $('#appShell').dataset.portal = isStaff()?'registrar':isRequester()?state.user.role.toLowerCase():'guest';
+  document.body.dataset.portal = $('#appShell').dataset.portal;
+  applyThemeDom(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   $('#topAvatar').textContent = state.user?.display_name?.[0] || 'G';
   const authAction = state.user ? 'logout' : 'login';
   $('#sidebarAuthButton').dataset.action = authAction;
@@ -186,7 +207,6 @@ async function render() {
       : view==='notifications' ? notificationsPage() : isDetailView(view) ? dashboardDetailPage(view) : profilePage();
     target.innerHTML = html;
     updateChrome();
-    syncThemeControls();
     if (view==='login' && !state.user) {
       $('#loginModalContent').innerHTML=loginModalMarkup();
       openModal('loginModal');
@@ -693,7 +713,7 @@ async function executeAction(action, element) {
   if (action==='register') return navigate('register');
   if (action==='verify-email') return navigate('verify-email');
   if (action==='switch-requester') {state.authTab='Student';return render();}
-  if (action==='theme') return setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+  if (action==='theme') return setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark', element);
   if (action==='install') return installApp();
   if (action==='toggle-password') {const field=$('#password');if(field){field.type=field.type==='password'?'text':'password';element.setAttribute('aria-label',field.type==='password'?'Show password':'Hide password');}return;}
   if (action==='help') {state.helpTab='student';renderHelp();return openModal('helpModal');}
@@ -896,15 +916,17 @@ document.addEventListener('change',event=>{
 $('#loginModal').addEventListener('cancel',event=>{event.preventDefault();navigate('dashboard');});
 $('#loginModal').addEventListener('click',event=>{if(event.target.id==='loginModal')navigate('dashboard');});
 $('#helpButton').addEventListener('click',()=>{state.helpTab='student';renderHelp();openModal('helpModal');});
-$('#themeButton').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
+$('#themeButton').addEventListener('click',event=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark', event.currentTarget));
 $('#menuToggle').addEventListener('click',()=>$('#appShell').classList.toggle('menu-open'));
 $('#mobileOverlay').addEventListener('click',()=>$('#appShell').classList.remove('menu-open'));
 window.addEventListener('hashchange',render);
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();state.installPrompt=event;updateInstallUI();});
 window.addEventListener('appinstalled',()=>{state.isInstalled=true;state.installPrompt=null;updateInstallUI();toast('QueueWise installed successfully.');});
 async function start() {
-  let storedTheme='light'; try { storedTheme=localStorage.getItem('queuewise_theme')||'light'; } catch {}
-  setTheme(storedTheme);
+  let storedTheme = document.documentElement.dataset.theme || 'light';
+  try { storedTheme = localStorage.getItem('queuewise_theme') || storedTheme; } catch {}
+  applyThemeDom(storedTheme === 'dark' ? 'dark' : 'light');
+  initLiveBackground();
   $('#year').textContent=new Date().getFullYear();
   renderHelp();
   updateInstallUI();
@@ -916,4 +938,29 @@ async function start() {
   }catch(error){$('#page').innerHTML=empty('Unable to connect',escapeHtml(error.message),button('Retry','refresh','primary'));toast(error.message,true);}
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').then(reg=>reg.update()).catch(()=>{toast('Offline PWA support is unavailable in this browser.',true);});}
 }
+
+function initLiveBackground() {
+  if (initLiveBackground._ready) return;
+  initLiveBackground._ready = true;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+  document.addEventListener('visibilitychange', () => {
+    document.documentElement.classList.toggle('qw-bg-paused', document.hidden);
+  });
+  if (reduced || !finePointer) return;
+  let raf = 0, px = 0, py = 0;
+  window.addEventListener('pointermove', event => {
+    px = event.clientX;
+    py = event.clientY;
+    if (!raf) {
+      raf = requestAnimationFrame(() => {
+        document.body.classList.add('qw-pointer-active');
+        document.documentElement.style.setProperty('--pointer-x', `${px}px`);
+        document.documentElement.style.setProperty('--pointer-y', `${py}px`);
+        raf = 0;
+      });
+    }
+  }, { passive: true });
+}
+
 start();
