@@ -58,7 +58,8 @@ def test_approval_persists_across_database_restart(tmp_path):
         assert r.status_code==201,r.text
         rid=r.json()['request']['id']
         assert c.post('/api/admin/process-next',headers=headers(c)).status_code==200
-        assert c.get(f'/api/track/{rid}').json()['request']['status']=='Awaiting Approval'
+        assert c.get(f'/api/track/{rid}').json()['request']['status']=='Pending'
+        assert c.post(f'/api/admin/requests/{rid}/decision',json={'decision':'approve'},headers=headers(c)).status_code==200
         assert c.post(f'/api/admin/requests/{rid}/approve',headers=headers(c)).status_code==200
     with TestClient(create_app(db,testing=True)) as c:
         assert c.get(f'/api/track/{rid}').json()['request']['status']=='Ready for Release'

@@ -25,11 +25,63 @@ test('all roles omit internal status options without hiding request records',()=
     const html=run('ownRequestList()');
     const options=html.match(/<select[^>]*id="ownRequestStatus"[^>]*>(.*?)<\/select>/s)[1];
     assert.doesNotMatch(options,/Ready for Release|Processed/);
-    assert.match(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
+    assert.doesNotMatch(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
     assert.ok(ids(run).includes('REQ-0004'));assert.ok(ids(run).includes('REQ-0005'));
   }
   run("state.user={role:'Registrar',id:1};state.adminData={stats:{pending:0,total:0,heap_valid:true,hash_buckets:0}};state.today='2026-11-30'");
   const options=run('adminRequests()').match(/<select[^>]*id="staffFilter"[^>]*>(.*?)<\/select>/s)[1];
   assert.doesNotMatch(options,/Ready for Release|Processed/);
-  assert.match(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
+  assert.doesNotMatch(options,/Awaiting Approval/);assert.match(options,/Pickup Scheduled/);
+});
+
+test('both requester roles accept pasted IDs with clipboard formatting and preserve combined filters',()=>{
+  const {run,get,events}=setup();
+  for(const role of ['Student','Alumni']){
+    run(`state.user.role='${role}'`);
+    const field=get('ownRequestSearch');field.id='ownRequestSearch';
+    for(const pasted of [' REQ-0003 ','\u200bREQ\u20110003\ufeff','REQ – 0003','Request ID: REQ-0003','Reference number: REQ-0003','ＲＥＱ－０００３','\nREQ-0003\t']){
+      field.value=pasted;for(const listener of events.input)listener({target:field});
+      assert.deepEqual(ids(run),['REQ-0003'],pasted);
+      assert.doesNotMatch(get('ownRequestResults').innerHTML,/REQ-0002/);
+    }
+    run("Object.assign(ownRequestFilters(),{status:'Claimed'})");assert.deepEqual(ids(run),[]);
+    run("Object.assign(ownRequestFilters(),{query:' good\u00a0moral scholarship ',status:'Pending',document:'TOR'})");assert.deepEqual(ids(run),['REQ-0003']);
+  }
+});
+
+test('preparation approval, scheduled pickup, and terminal statuses agree across requester views',()=>{
+  const {run}=setup();
+  for(const role of ['Student','Alumni']){
+    run(`state.user.role='${role}';state.myRequests=[
+      {public_id:'REQ-0001',status:'Awaiting Approval',documents:['TOR'],decision_at:'2026-11-30T08:00:00+08:00'},
+      {public_id:'REQ-0002',status:'Processed',documents:['TOR']},
+      {public_id:'REQ-0003',status:'Ready for Release',documents:['TOR'],approved_at:'2026-11-30T08:00:00+08:00',pickup_at:'2026-12-01T08:00:00+08:00'},
+      {public_id:'REQ-0004',status:'Pickup Scheduled',documents:['TOR'],approved_at:'2026-11-30T08:00:00+08:00',pickup_at:'2099-12-01T08:00:00+08:00'},
+      {public_id:'REQ-0005',status:'Missed Pickup',documents:['TOR'],approved_at:'2026-11-30T08:00:00+08:00',pickup_at:'2026-12-01T08:00:00+08:00'},
+      {public_id:'REQ-0006',status:'Processed',documents:['TOR'],claimed_at:'2026-11-30T09:00:00+08:00'}];`);
+    run("ownRequestFilters().status='Processing'");assert.deepEqual(ids(run),['REQ-0001']);
+    assert.match(run('ownRequestResults()'),/status-Processing/);
+    assert.match(run('myRequestDetails(state.myRequests[0])'),/status-Processing/);
+    run("ownRequestFilters().status='Pending'");assert.deepEqual(ids(run),['REQ-0002']);
+    run("ownRequestFilters().status='Pickup Scheduled'");assert.deepEqual(ids(run),['REQ-0003','REQ-0004']);
+    assert.deepEqual(ids(run,'ready'),['REQ-0003']);
+    assert.deepEqual(ids(run,'active'),['REQ-0001','REQ-0002','REQ-0003','REQ-0004','REQ-0005']);
+    assert.deepEqual(ids(run,'completed'),['REQ-0006']);
+    assert.match(run("dashboardDetailPage('ready')"),/1 request ready for collection/);
+    assert.match(run('myRequestDetails(state.myRequests[4])'),/status-Missed-Pickup/);
+  }
+});
+
+test('late polling responses cannot restore an older requester status or another session',async()=>{
+  const {run}=setup();
+  for(const role of ['Student','Alumni']){
+    run(`state.user.role='${role}';globalThis.pendingOwnLoads=[];api=path=>path==='/api/my/requests'?new Promise(resolve=>pendingOwnLoads.push(resolve)):Promise.resolve({notifications:[]})`);
+    const old=run('loadRequester()');const fresh=run('loadRequester()');
+    run("pendingOwnLoads[1]({requests:[{public_id:'REQ-0001',status:'Processing'}]})");await fresh;
+    run("pendingOwnLoads[0]({requests:[{public_id:'REQ-0001',status:'Awaiting Approval'}]})");await old;
+    assert.equal(run('state.myRequests[0].status'),'Processing');
+    const previousSession=run('loadRequester()');run('resetActivity();state.myRequests=[]');
+    run("pendingOwnLoads[2]({requests:[{public_id:'REQ-0001',status:'Awaiting Approval'}]})");await previousSession;
+    assert.equal(run('state.myRequests.length'),0);
+  }
 });

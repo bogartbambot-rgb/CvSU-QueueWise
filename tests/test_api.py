@@ -95,11 +95,14 @@ def test_public_submit_track_and_staff_process(client):
     processed=client.post('/api/admin/process-next',headers=headers(client))
     assert processed.status_code==200, processed.text
     assert processed.json()['request_id']=='REQ-0001'
-    assert client.get('/api/track/REQ-0001').json()['request']['status']=='Awaiting Approval'  # Processing is not permission to release
+    assert client.get('/api/track/REQ-0001').json()['request']['status']=='Pending'  # Processing is not permission to release
     after=client.get('/api/admin/requests').json()
-    assert after['stats']['pending']==0 and after['stats']['processed']==1
+    assert after['stats']['pending']==1 and after['stats']['processing']==0
+    assert len(client.get('/api/track/REQ-0001').json()['events'])==1
     assert after['arrivals']==['REQ-0001']
     assert after['stats']['hash_entries']==1
+    assert client.post('/api/admin/requests/REQ-0001/decision',json={'decision':'approve'},headers=headers(client)).status_code==200
+    assert client.get('/api/track/REQ-0001').json()['request']['status']=='Processing'
     assert client.post('/api/admin/process-next',headers=headers(client)).status_code==409
 
 
@@ -133,8 +136,12 @@ def test_stress_capacity_and_order_and_persistence(client):
     assert client.get('/api/track/REQ-0150').status_code==200
     assert len({r['public_id'] for r in data['requests']})==150
     for _ in range(3):
-        assert client.post('/api/admin/process-next',headers=headers(client)).status_code==200
-    assert client.get('/api/admin/requests').json()['stats']['processed']==3
+        selection=client.post('/api/admin/process-next',headers=headers(client))
+        assert selection.status_code==200
+        ref=selection.json()['request_id']
+        assert client.post(f'/api/admin/requests/{ref}/decision',json={'decision':'approve'},headers=headers(client)).status_code==200
+    assert client.get('/api/admin/requests').json()['stats']['processing']==3
+    assert client.get('/api/admin/requests').json()['stats']['pending']==147
 
 
 def test_notifications_and_logout(client):

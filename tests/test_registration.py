@@ -127,7 +127,7 @@ def test_registered_request_release_workflow(tmp_path):
         assert c.post('/api/auth/login',json={'username':'admin','password':'CvSU@2026Demo!'},headers=csrf(c)).status_code==200
         claim_url=f'/api/admin/requests/{request_id}/claim'
         assert c.post(claim_url, headers=csrf(c)).status_code==409
-        assert c.patch(f'/api/admin/requests/{request_id}/status',json={'status':'Processing'},headers=csrf(c)).status_code==200
+        assert c.patch(f'/api/admin/requests/{request_id}/status',json={'status':'Processing'},headers=csrf(c)).status_code==409
         assert c.patch(f'/api/admin/requests/{request_id}/status',json={'status':'Ready for Release'},headers=csrf(c)).status_code==409
         assert c.post(f'/api/admin/requests/{request_id}/decision',json={'decision':'approve'},headers=csrf(c)).status_code==200
         pickup=open_time(2).isoformat()

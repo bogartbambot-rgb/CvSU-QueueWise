@@ -304,7 +304,33 @@ const isRequester = () => ['Student','Alumni'].includes(state.user?.role);
 const isAlumni = () => state.user?.role === 'Alumni';
 const detailViews = ['tracked','active','completed','portal','ready'];
 const isDetailView = view => detailViews.includes(view);
-const effectiveStatus = r => r?.cancelled_at ? 'Cancelled' : r?.declined_at ? 'Declined' : r?.claimed_at ? 'Claimed' : r?.reschedule_requested_at ? 'Reschedule Requested' : r?.missed_at ? 'Missed Pickup' : (r?.pickup_at && r?.approved_at && new Date(r.pickup_at)>new Date() ? 'Pickup Scheduled' : (r?.status==='Processed' && !r?.approved_at || r?.status==='Ready for Release' && !r?.approved_at ? 'Awaiting Approval' : r.status));
+function effectiveStatus(r) {
+  if(r?.cancelled_at||r?.status==='Cancelled')return 'Cancelled';
+  if(r?.declined_at||r?.status==='Declined')return 'Declined';
+  if(r?.claimed_at||r?.status==='Claimed')return 'Claimed';
+  if(r?.reschedule_requested_at||r?.status==='Reschedule Requested')return 'Reschedule Requested';
+  if(r?.missed_at||r?.status==='Missed Pickup')return 'Missed Pickup';
+  if(r?.pickup_at && r?.approved_at)return 'Pickup Scheduled';
+  if(!r?.approved_at){
+    if(r?.decision_at && ['Pending','Processing','Processed','Ready for Release','Awaiting Approval'].includes(r.status))return 'Processing';
+    if(['Processed','Ready for Release','Awaiting Approval'].includes(r?.status))return 'Pending';
+  }
+  return r?.status;
+}
+// Clipboard text may contain non-breaking spaces, invisible formatting or Unicode dashes.
+function normalizeAdminSearch(value) {
+  return String(value??'').normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu,'').replace(/[\u2010-\u2015\u2212]/gu,'-').replace(/\s+/gu,' ').trim().toLowerCase();
+}
+function copiedRequestId(term) {
+  return term.match(/^(?:(?:request\s*(?:id|reference)?|reference\s*(?:id|number)?)\s*[:#]?\s*)?req\s*-?\s*(\d+)$/u);
+}
+function adminSearchMatches(record, query, fields) {
+  const term=normalizeAdminSearch(query);
+  if(!term)return true;
+  const id=copiedRequestId(term);
+  if(id)return normalizeAdminSearch(record.public_id).startsWith(`req-${id[1]}`);
+  return fields.some(value=>normalizeAdminSearch(value).includes(term));
+}
 const requesterLabel = r => r.requester_type || 'Not specified';
 const documentList = r => Array.isArray(r.documents)&&r.documents.length ? r.documents : [r.document_type].filter(Boolean);
 const documentsMarkup = r => documentList(r).map((doc,i)=>`<span class="doc-chip">${escapeHtml(doc)}</span>`).join('');
@@ -342,6 +368,7 @@ function observeActivity(feed, owner=activityIdentity()) {
 }
 function resetActivity() {
   state.pendingNotificationTarget=null;
+  requesterLoadSequence++;
   ownFilterOwner='';ownFilterScopes.clear();
   activityOwner='';activitySeen.clear();
   for(let i=noticeQueue.length-1;i>=0;i--)if(noticeQueue[i].background)noticeQueue.splice(i,1);
@@ -361,17 +388,19 @@ async function pollActivity() {
   } catch { /* Foreground requests already report errors; silent retry on next poll. */ }
   finally {activityPollBusy=false;}
 }
+let requesterLoadSequence=0;
 async function loadRequester() {
-  const owner=activityIdentity();
+  const sequence=++requesterLoadSequence, owner=activityIdentity();
   const [own, feed] = await Promise.all([api('/api/my/requests'), api('/api/my/notifications')]);
-  if(owner!==activityIdentity())return;
+  if(owner!==activityIdentity()||sequence!==requesterLoadSequence)return;
   state.myRequests=own.requests; state.notifications=feed.notifications; syncNotificationState();
   observeActivity(feed);
 }
+let adminLoadSequence=0;
 async function loadAdmin() {
-  const owner=activityIdentity();
+  const sequence=++adminLoadSequence, owner=activityIdentity();
   const [data, feed] = await Promise.all([api('/api/admin/requests'),api('/api/admin/notifications')]);
-  if(owner!==activityIdentity())return;
+  if(owner!==activityIdentity()||sequence!==adminLoadSequence)return;
   state.adminData = data; state.notifications = feed.notifications; syncNotificationState();
   observeActivity(feed);
 }
@@ -640,20 +669,19 @@ document.addEventListener('error',event=>{if(event.target?.classList?.contains('
 function adminDashboard() {
   const data=state.adminData, stats=data.stats;
   const recent=data.requests.slice(0,8);
-  return hero({staff:true})+adminHolidayBanner()+`<section class="admin-welcome"><div><span class="eyebrow">REGISTRAR REQUEST MONITORING</span><h2>Student and alumni transactions</h2><p>Review incoming document requests, prepare releases, and confirm collection. A processed document still needs registrar approval before collection.</p></div><div class="admin-welcome-actions">${button(`${icon('document')} View requests`,'go-requests','outline')}${button(`${icon('check')} Claimed / Released`,'go-claimed','primary')}</div></section>
+  return hero({staff:true})+`<section class="admin-priority-grid"><section class="panel pad admin-queue-panel"><div class="panel-header" style="padding:0 0 16px"><div><span class="eyebrow">PENDING QUEUE</span><h2>Process next request</h2><p>Open the highest-priority pending request in a popup review panel without leaving the dashboard.</p></div>${icon('layers')}</div><div class="quick-next compact"><small>NEXT DOCUMENT REQUEST</small><strong>${escapeHtml(data.next_id||'Queue is clear')}</strong><div class="next-details"><span>${stats.pending} pending</span><span>Auto-ranked by score</span></div>${button(`${icon('check')} Process next request`,'process-next','primary',stats.pending?'':'disabled')}</div></section>${adminHolidayBanner()}</section><section class="admin-welcome"><div><span class="eyebrow">REGISTRAR REQUEST MONITORING</span><h2>Student and alumni transactions</h2><p>Review incoming document requests, prepare releases, and confirm collection. Open the next pending request in a modal for faster review with less scrolling.</p></div><div class="admin-welcome-actions">${button(`${icon('document')} View requests`,'go-requests','outline')}${button(`${icon('check')} Claimed / Released`,'go-claimed','primary')}</div></section>
     <section class="stat-grid admin-stat-grid">${stat('Student Requests',stats.students,'Submitted by students','user')}${stat('Alumni Requests',stats.alumni,'Submitted by alumni','user')}${stat('Pending Queue',stats.pending,'Waiting for processing','clock')}${stat('Approved for Pickup',stats.ready_to_claim,'Awaiting physical collection','document')}${stat('Claimed / Released',stats.claimed,'Confirmed handovers','check')}${stat('All Requests',stats.total,'Including legacy records','layers')}</section>
     ${(stats.missed_pickup||stats.reschedule_requested)?`<div class="pickup-warning" role="status"><span>${icon('calendar')} <strong>Pickup follow-ups:</strong> ${stats.missed_pickup||0} missed appointment(s) · ${stats.reschedule_requested||0} reschedule request(s)</span>${button('Review missed pickups','view-missed','outline sm')}${button('Review reschedule requests','view-reschedules','outline sm')}</div>`:''}
-    <div class="section-grid registrar-dashboard-grid"><section class="panel pad"><div class="panel-header" style="padding:0 0 20px"><div><h2>Next request in queue</h2><p>Automatically selected by priority score</p></div>${icon('layers')}</div><div class="quick-next"><small>NEXT DOCUMENT REQUEST</small><strong>${escapeHtml(data.next_id||'Queue is clear')}</strong><div class="next-details"><span>${stats.pending} pending</span><span>Auto-ranked by score</span></div>${button(`${icon('check')} Process next request`,'process-next','primary',stats.pending?'':'disabled')}</div><h3 class="subheading">Ready for collection</h3><p class="panel-subtitle">${stats.ready_to_claim} document(s) are ready for the student or alumni to pick up.</p>${button('Manage requests','go-requests','outline')}</section>
-      <section class="panel registrar-list-panel"><div class="panel-header"><div><h2 id="recentRequestsHeading">Recent student &amp; alumni requests</h2><p>Latest submissions and current status. Open details for full information.</p></div><button class="text-button" data-action="go-requests">View all ${icon('arrow')}</button></div>${registrarCompactTable(recent,{heading:'recentRequestsHeading',mode:'recent'})||empty('No requests yet','Student and alumni submissions will appear here once received.')}</section></div>
+    <div class="section-grid registrar-dashboard-grid"><section class="panel registrar-list-panel"><div class="panel-header"><div><h2 id="recentRequestsHeading">Recent student &amp; alumni requests</h2><p>Latest submissions and current status. Open details for full information.</p></div><button class="text-button" data-action="go-requests">View all ${icon('arrow')}</button></div>${registrarCompactTable(recent,{heading:'recentRequestsHeading',mode:'recent'})||empty('No requests yet','Student and alumni submissions will appear here once received.')}</section><section class="panel pad ready-collection-panel"><div class="panel-header" style="padding:0 0 16px"><div><h2>Ready for collection</h2><p>Document requests already approved for pickup and waiting for physical handover.</p></div>${icon('document')}</div><div class="quick-next ready-summary"><small>READY DOCUMENTS</small><strong>${stats.ready_to_claim}</strong><div class="next-details"><span>Awaiting physical collection</span><span>Registrar only</span></div>${button('Manage requests','go-requests','outline')}</div></section></div>
     <div class="panel pad"><div class="panel-header" style="padding:0 0 18px"><div><h2>Data structure monitoring</h2><p>FIFO arrival log, priority min-heap and separate-chaining hash lookup</p></div><span class="badge status-info">Live demonstration</span></div><div class="adt-row"><div class="adt-card"><span>${icon('list')}</span><div><strong>FIFO Arrival Queue</strong><p>${stats.total} request IDs retained in arrival order</p></div></div><div class="adt-card"><span>${icon('layers')}</span><div><strong>Binary Min-Heap</strong><p>${stats.heap_entries} pending • ${stats.heap_valid?'Valid heap':'Needs attention'}</p></div></div><div class="adt-card"><span>${icon('search')}</span><div><strong>Chained Hash Table</strong><p>${stats.hash_entries} records • ${stats.hash_buckets} buckets</p></div></div></div></div>`;
 }
 function requesterDashboard() {
  const items=state.myRequests||[];
- const active=items.filter(r=>!['Processed','Claimed','Cancelled','Declined'].includes(r.status)).length;
- const ready=items.filter(r=>r.status==='Ready for Release').length;
- const claimed=items.filter(r=>r.status==='Claimed').length;
- const missed=items.filter(r=>r.status==='Missed Pickup').length;
- const reschedulePending=items.filter(r=>r.status==='Reschedule Requested').length;
+ const active=items.filter(isOwnActive).length;
+ const ready=items.filter(isOwnReady).length;
+ const claimed=items.filter(r=>effectiveStatus(r)==='Claimed').length;
+ const missed=items.filter(r=>effectiveStatus(r)==='Missed Pickup').length;
+ const reschedulePending=items.filter(r=>effectiveStatus(r)==='Reschedule Requested').length;
  const alumni=isAlumni();
  const heading=alumni?'Alumni dashboard':'Student dashboard';
  const subtitle=alumni?'Your graduate document requests, status history and collection updates.':'Your academic document requests, required dates and progress updates.';
@@ -865,7 +893,7 @@ function syncPickupSummary(){const field=$('#reviewPickupAt'),label=$('#pickupSu
 function setPickupDateTime(day,time){const field=$('#reviewPickupAt');if(!field||!day)return;const safeTime=/^\d{2}:\d{2}$/.test(time||'')?time:pickupTimeValue(field.value);field.value=`${day}T${safeTime}`;state.pickupCalendarAnchor=day;syncPickupSummary();updatePickupWarning();redrawPickupCalendar();}
 function adminHolidayBanner(){
   const today=manilaToday(), entry=Object.entries(PH_HOLIDAYS).find(([key])=>key>=today);
-  return `<section class="role-info-row admin-holiday-banner"><div class="role-info-icon">${icon('calendar')}</div><div><strong>${entry?(entry[0]===today?'Holiday today':'Next national holiday'):'Philippine holidays'}</strong><p>${entry?`${dayLabel(entry[0])} · ${escapeHtml(holidayText(entry[1]))}`:'No further dates in the included official holiday list.'}</p>${entry&&pickupHolidayClosed(entry[0])?'<small>New pickup appointments are unavailable on this date.</small>':''}</div></section>`;
+  return `<section class="role-info-row admin-holiday-banner admin-holiday-side"><div class="role-info-icon">${icon('calendar')}</div><div><strong>${entry?(entry[0]===today?'Holiday today':'Next national holiday'):'Philippine holidays'}</strong><p>${entry?`${dayLabel(entry[0])} · ${escapeHtml(holidayText(entry[1]))}`:'No further dates in the included official holiday list.'}</p>${entry&&pickupHolidayClosed(entry[0])?'<small>New pickup appointments are unavailable on this date.</small>':''}</div></section>`;
 }
 function pickupCalendarMarkup(value){
   const today=manilaToday(), chosen=(value||'').slice(0,10), focus=parseCalendarDate(state.pickupCalendarAnchor||chosen||today), timeValue=pickupTimeValue(value);
@@ -986,7 +1014,7 @@ function requesterRowActions(r) {
   return `<div class="staff-row-actions requester-row-actions">${details}${action}</div>`;
 }
 // Filters operate exclusively on the private, account-owned request collection.
-const requesterStatusOptions=['Pending','Processing','Awaiting Approval','Pickup Scheduled','Claimed','Missed Pickup','Reschedule Requested','Declined','Cancelled'];
+const requesterStatusOptions=['Pending','Processing','Pickup Scheduled','Claimed','Missed Pickup','Reschedule Requested','Declined','Cancelled'];
 const requesterFilterIds=['ownRequestSearch','ownRequestStatus','ownRequestDocument','ownRequestSort'];
 let ownFilterOwner='', ownFilterScopes=new Map();
 function ownRequestFilters(scope='main') {
@@ -996,20 +1024,26 @@ function ownRequestFilters(scope='main') {
   return ownFilterScopes.get(scope);
 }
 function ownRequestScope(){return isDetailView(state.view)?state.view:'main';}
+// The API's Ready for Release value marks the actual collection window;
+// keep the public badge Pickup Scheduled, without relying on the device clock.
+function isOwnReady(r){return r.status==='Ready for Release'&&!!r.approved_at&&!!r.pickup_at&&effectiveStatus(r)==='Pickup Scheduled';}
+function isOwnActive(r){return !['Processed','Claimed','Cancelled','Declined'].includes(effectiveStatus(r));}
 function ownRequestRows(scope='main') {
   if(!isRequester())return [];
   const rows=state.myRequests||[];
-  if(scope==='active')return rows.filter(r=>!['Processed','Claimed','Cancelled','Declined'].includes(r.status));
-  if(scope==='completed')return rows.filter(r=>r.status==='Claimed');
-  if(scope==='ready')return rows.filter(r=>r.status==='Ready for Release');
+  if(scope==='active')return rows.filter(isOwnActive);
+  if(scope==='completed')return rows.filter(r=>effectiveStatus(r)==='Claimed');
+  if(scope==='ready')return rows.filter(isOwnReady);
   return rows;
 }
 function filteredOwnRequests(scope='main') {
-  const f=ownRequestFilters(scope), query=f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const f=ownRequestFilters(scope), term=normalizeAdminSearch(f.query), query=term.split(' ').filter(Boolean), id=copiedRequestId(term);
   const rows=ownRequestRows(scope).filter(r=>{
     const docs=documentList(r);
-    const searchable=[r.public_id,...docs,r.status,r.purpose,r.deadline,r.submission_date,dayLabel(r.deadline),dayLabel(r.submission_date)].filter(Boolean).join(' ').toLowerCase();
-    return (!f.status||r.status===f.status)&&(!f.document||docs.includes(f.document))&&query.every(word=>searchable.includes(word));
+    const status=effectiveStatus(r);
+    const searchable=normalizeAdminSearch([r.public_id,...docs,status,r.purpose,r.deadline,r.submission_date,dayLabel(r.deadline),dayLabel(r.submission_date)].filter(Boolean).join(' '));
+    const matches=id?adminSearchMatches(r,term,[r.public_id]):query.every(word=>searchable.includes(word));
+    return (!f.status||status===f.status)&&(!f.document||docs.includes(f.document))&&matches;
   });
   if(f.sort==='oldest')rows.reverse();
   if(f.sort==='deadline')rows.sort((a,b)=>String(a.deadline||'9999').localeCompare(String(b.deadline||'9999')));
@@ -1048,13 +1082,13 @@ function myRequestsTable(items) {
     <td role="cell" class="main-cell requester-id-cell" data-label="Reference">${escapeHtml(r.public_id)}</td>
     <td role="cell" class="requester-doc-cell" data-label="Documents"><span class="requester-doc-preview">${escapeHtml(docs[0]||'—')}</span>${docs.length>1?`<span class="staff-doc-count">+${docs.length-1} more</span>`:''}</td>
     <td role="cell" class="requester-date-cell" data-label="Date needed">${dayLabel(r.deadline)}</td>
-    <td role="cell" class="requester-status-cell" data-label="Status / pickup">${statusBadge(r.status)}${r.pickup_at?`<span class="requester-pickup-preview">${icon('calendar')} ${datetime(r.pickup_at)}</span>`:''}</td>
+    <td role="cell" class="requester-status-cell" data-label="Status / pickup">${statusBadge(effectiveStatus(r))}${r.pickup_at?`<span class="requester-pickup-preview">${icon('calendar')} ${datetime(r.pickup_at)}</span>`:''}</td>
     <td role="cell" class="requester-actions-cell" data-label="Actions">${requesterRowActions(r)}</td>
   </tr>`;}).join('')}</tbody></table></div>`;
 }
 function myRequestDetails(r) {
   const field=(label,value,wide=false)=>`<div class="staff-detail-field${wide?' staff-detail-wide':''}"><dt>${label}</dt><dd>${value}</dd></div>`;
-  return `<div class="staff-detail-identity"><div><span class="eyebrow">REFERENCE NUMBER</span><h3>${escapeHtml(r.public_id)}</h3></div>${statusBadge(r.status)}</div>
+  return `<div class="staff-detail-identity"><div><span class="eyebrow">REFERENCE NUMBER</span><h3>${escapeHtml(r.public_id)}</h3></div>${statusBadge(effectiveStatus(r))}</div>
     <dl class="staff-detail-grid">
       ${field('Requested documents',`<div class="doc-chip-list">${documentsMarkup(r)||'—'}</div>`,true)}
       ${field('Purpose',escapeHtml(r.purpose||'—'),true)}
@@ -1064,7 +1098,7 @@ function myRequestDetails(r) {
       ${r.declined_reason?field('Decline reason',escapeHtml(r.declined_reason),true):''}
       ${r.cancelled_reason?field('Cancellation reason',escapeHtml(r.cancelled_reason),true):''}
       ${r.reschedule_requested_at?field('New pickup date requested',escapeHtml(r.reschedule_reason||'—'),true):''}
-      ${r.status==='Missed Pickup'?field('Pickup missed','The Registrar closed at 5:00 PM without confirmed collection. Please request another appointment.',true):''}
+      ${effectiveStatus(r)==='Missed Pickup'?field('Pickup missed','The Registrar closed at 5:00 PM without confirmed collection. Please request another appointment.',true):''}
       ${field('Collection schedule',r.pickup_at?`<strong>${datetime(r.pickup_at)}</strong><p>${escapeHtml(r.pickup_note||'Collection at the registrar')}</p><p class="pickup-cutoff-note">${PICKUP_CUTOFF_NOTE}</p>`:'To be scheduled by registrar',true)}
     </dl><div class="staff-detail-footer"><button type="button" class="button outline" data-close="myRequestDetailsModal">Close</button></div>`;
 }
@@ -1082,14 +1116,14 @@ function publicDashboard() {
 function dashboardDetailPage(view) {
   const own=isRequester();
   const isGuest=!state.user;
-  const titles={tracked:own?'My Requests':'My Tracked Requests',active:own?'Pending Requests':'Active Requests',completed:own?'Claimed Documents':'Completed Requests',ready:'Ready to Collect',portal:'Online Portal & PWA'};
+  const titles={tracked:own?'My Requests':'My Tracked Requests',active:'Active Requests',completed:own?'Claimed Documents':'Completed Requests',ready:'Ready to Collect',portal:'Online Portal & PWA'};
   const summaries={tracked:own?'Document requests submitted through your verified account.':'Request IDs you previously tracked on this browser.',active:'Requests that still need processing, approval or pickup.',completed:own?'Documents whose physical pickup was confirmed by the registrar.':'Processing-completed or physically claimed requests.',ready:'Documents approved by the registrar and waiting for collection.',portal:'Install QueueWise, access your account, and learn how to track your documents.'};
   const top=pageHeading(titles[view],summaries[view],button(`${icon('arrow')} Back to Dashboard`,'go-dashboard','outline'));
   if(view==='portal') return top+`<section class="detail-hero panel pad"><span class="detail-hero-icon">${icon('shield')}</span><div><span class="eyebrow">PROGRESSIVE WEB APP</span><h2>QueueWise on your device</h2><p>Install the portal from your browser when installation is supported. You can open the app from your home screen, but submitting requests and checking live status still require internet/server access.</p><div class="detail-actions">${button(`${icon('document')} Install QueueWise`,'install','primary')}${button('How the system works','help','outline')}</div></div></section><section class="detail-grid"><div class="panel pad"><h2>Access your portal</h2><p class="panel-subtitle">Sign in to see only your own Student or Alumni document requests.</p><div class="detail-actions">${state.user?button('My profile','profile','outline'):button('Sign in','login','primary')}${!state.user?button('Create an account','register','outline'):button('My requests','my-requests','outline')}</div></div><div class="panel pad"><h2>Installation information</h2><p class="panel-subtitle">Chrome or Edge may offer an Install button. If the native prompt is unavailable, use the browser menu and choose Install app or Add to home screen when offered.</p><div class="tip-box">${icon('info')}<span>Offline mode shows a basic information page; it does not submit or retrieve document requests without the server.</span></div></div></section>`;
   const rows=own?(state.myRequests||[]):(state.publicTracked||[]);
   const statusOf=x=>own?x.status:x.request.status;
   const includesRow=x=>view==='tracked'||(view==='active'?!['Processed','Claimed','Cancelled','Declined'].includes(statusOf(x)):view==='completed'?(own?statusOf(x)==='Claimed':['Processed','Claimed'].includes(statusOf(x))):view==='ready'&&own&&statusOf(x)==='Ready for Release');
-  const selected=rows.filter(includesRow);
+  const selected=own?ownRequestRows(view):rows.filter(includesRow);
   const title=own?'My document requests':'Tracked request history';
   const statusNote=view==='completed'&&!own?`<div class="tip-box">${icon('info')}<span>“Processed” means preparation completed; it does not guarantee the document was approved for release or collected. “Claimed” confirms physical handover.</span></div>`:'';
   const privacy=isGuest?`<div class="tip-box">${icon('shield')}<span>These are request IDs saved in this browser only, not a verified list of account-owned documents. Sign in for private Student/Alumni requests.</span></div>`:`<div class="tip-box">${icon('shield')}<span>Only records belonging to your verified ${escapeHtml(state.user.role)} account appear here.</span></div>`;
@@ -1105,14 +1139,14 @@ function publicRequests() {
    `<section class="panel pad" style="margin-top:18px"><h2>Track by reference ID</h2><p class="panel-subtitle">For previously submitted requests, you can still check a minimal status using the request ID.</p><form class="tracker-form" data-form="track"><input class="filter-input" name="request_id" placeholder="REQ-0001" required pattern="REQ-[0-9]{4,}" maxlength="24" aria-label="Request ID"><button class="button light" type="submit">Track</button></form><div id="inlineTrackResult"></div></section>`;
  const alumni=isAlumni();
  const mine=state.myRequests||[];
- const pending=mine.filter(r=>r.status==='Pending').length;
- const awaiting=mine.filter(r=>r.status==='Awaiting Approval').length;
- const ready=mine.filter(r=>r.status==='Ready for Release').length;
- const claimed=mine.filter(r=>r.status==='Claimed').length;
+ const pending=mine.filter(r=>effectiveStatus(r)==='Pending').length;
+ const processing=mine.filter(r=>effectiveStatus(r)==='Processing').length;
+ const ready=mine.filter(isOwnReady).length;
+ const claimed=mine.filter(r=>effectiveStatus(r)==='Claimed').length;
  const heading=alumni?'My Alumni Document Requests':'My Student Document Requests';
  const desc=alumni?'Only requests submitted with your verified Alumni account appear here.':'Only requests submitted with your verified Student account appear here.';
  const mineMarkup=`<section class="requester-mine-banner panel"><div><span class="eyebrow">${alumni?'ALUMNI':'STUDENT'} · MY REQUESTS</span><h2>Your documents, your account.</h2><p>Only documents you requested are listed here. Other students and alumni cannot view your records. Registrar approval is required before collection.</p></div><div class="requester-mine-icon">${icon('document')}</div></section>
- <div class="mine-request-stats">${stat('My Requests',mine.length,'Submitted by your account','document')}${stat('Pending',pending,'Awaiting processing','clock')}${stat('Awaiting Approval',awaiting,'Admin decision required','shield')}${stat('Ready to Collect',ready,'Approved by registrar','check')}</div>
+ <div class="mine-request-stats">${stat('My Requests',mine.length,'Submitted by your account','document')}${stat('Pending',pending,'Awaiting processing','clock')}${stat('Processing',processing,'Approved for preparation','shield')}${stat('Ready to Collect',ready,'Approved by registrar','check')}</div>
  <section class="panel"><div class="panel-header"><div><h2>${alumni?'My alumni requests':'My student requests'}</h2><p>${mine.length} document request(s) belonging to your account</p></div><span class="badge status-info">Private to you</span></div>${ownRequestList()}<div class="mine-privacy-note">${icon('shield')}<span>Requests are linked to your verified account, not just your name or student number. Claimed: ${claimed}.</span></div></section>`;
  const modeTabs=`<div class="my-request-switch" role="group" aria-label="Document request sections"><button type="button" class="${state.requestMode==='mine'?'selected':''}" data-action="my-requests" aria-pressed="${state.requestMode==='mine'}">${icon('document')} My Requests (${mine.length})</button><button type="button" class="${state.requestMode==='new'?'selected':''}" data-action="new-request" aria-pressed="${state.requestMode==='new'}">${icon('plus')} New Request</button></div>`;
  const requestFormMarkup = `<div class="form-layout"><section class="panel form-section"><p class="eyebrow">NEW DOCUMENT REQUEST</p><h2>Request details</h2><p class="section-subtext">Your name and student number are linked to your ${escapeHtml(state.user.role)} account.</p>
@@ -1204,10 +1238,10 @@ function renderStaffRows() {
   const data=state.adminData;
   let rows=state.staffTab==='priority'?data.priority:state.staffTab==='arrival'
     ? data.arrivals.map(id=>data.requests.find(x=>x.public_id===id)).filter(Boolean) : data.requests;
-  const term=state.search.toLowerCase();
+  const term=state.search;
   rows=rows.filter(r=>(state.filter==='All'||effectiveStatus(r)===state.filter) &&
     (state.requesterFilter==='All'||requesterLabel(r)===state.requesterFilter) &&
-    (!term||[r.public_id,r.requester_name,...documentList(r),r.category,requesterLabel(r)].some(x=>String(x).toLowerCase().includes(term))));
+    adminSearchMatches(r,term,[r.public_id,r.requester_name,...documentList(r),r.category,requesterLabel(r)]));
   $('#recordCount').textContent=`${rows.length} record${rows.length===1?'':'s'}`;
   const html=registrarCompactTable(rows,{heading:'tableHeading',mode:state.staffTab})||empty('No matching requests','Try different filters. New Student and Alumni requests appear here after submission.');
   if(container.innerHTML!==html)container.innerHTML=html;
@@ -1218,8 +1252,8 @@ function claimedPage() {
 }
 function renderClaimedRows() {
   const target=$('#claimedTable'); if(!target) return;
-  const term=state.claimSearch.toLowerCase();
-  const rows=state.adminData.claimed.filter(r=> !term || [r.public_id,r.requester_name,r.document_type,...documentList(r),r.requester_type,r.claimed_by].some(v=>String(v||'').toLowerCase().includes(term)));
+  const term=state.claimSearch;
+  const rows=state.adminData.claimed.filter(r=>adminSearchMatches(r,term,[r.public_id,r.requester_name,r.document_type,...documentList(r),r.requester_type,r.claimed_by]));
   $('#claimedCount').textContent=`${rows.length} record${rows.length===1?'':'s'}`;
   const html=registrarCompactTable(rows,{heading:'claimedRequestsHeading',mode:'claimed'})||empty('No claimed requests yet','Once a document is marked Ready for Release and handed to its requester, the registrar can confirm it as Claimed.');
   if(target.innerHTML!==html)target.innerHTML=html;
@@ -1527,9 +1561,23 @@ async function executeAction(action, element) {
     closeModal('reviewModal');notify(response.message);return refreshCurrent(false);
   }
   if (action==='process-next') {
-    if(!await confirmAction('Process the highest-priority pending request now? This marks it Processed.'))return;
+    if(!isStaff())throw Error('Registrar access required.');
+    const owner=activityIdentity(), view=state.view;
     const response=await api('/api/admin/process-next',{method:'POST'});
-    notify(response.message);return refreshCurrent(false);
+    if(owner!==activityIdentity()||view!==state.view)return;
+    const id=response.request_id;
+    if(!/^REQ-\d{4,}$/.test(id||''))throw Error('No pending request to review.');
+    if(!state.adminData) await loadAdmin();
+    let record=state.adminData?.requests?.find(r=>r.public_id===id);
+    if(!record || effectiveStatus(record)!=='Pending') {
+      await loadAdmin();
+      record=state.adminData?.requests?.find(r=>r.public_id===id);
+    }
+    if(owner!==activityIdentity()||view!==state.view)return;
+    if(!record||effectiveStatus(record)!=='Pending')throw Error('This request has changed. Return to the queue and review the next pending request.');
+    state.reviewId=id; state.pickupCalendarAnchor=null;
+    $('#reviewContent').innerHTML=reviewRequestHtml(record);
+    return openModal('reviewModal');
   }
   if (action==='seed') {
     if(!await confirmAction('Add 12 clearly marked simulated sample requests to the SQLite database?'))return;
@@ -1682,10 +1730,12 @@ document.addEventListener('submit',async event=>{
 document.addEventListener('error',event=>{if(event.target.classList?.contains('account-photo'))event.target.remove();},true);
 document.addEventListener('input', event=>{
   if(event.target.id==='ownRequestSearch'&&isRequester()){ownRequestFilters(ownRequestScope()).query=event.target.value;updateOwnRequestResults();return;}
-  if(event.target.id==='staffSearch'){state.search=event.target.value;renderStaffRows();}
-  if(event.target.id==='claimSearch'){state.claimSearch=event.target.value;renderClaimedRows();}
+  if(event.target.id==='staffSearch'&&isStaff()){state.search=event.target.value;renderStaffRows();}
+  if(event.target.id==='claimSearch'&&isStaff()){state.claimSearch=event.target.value;renderClaimedRows();}
 });
 document.addEventListener('change',async event=>{
+  if(event.target.id==='staffSearch'&&isStaff()){state.search=event.target.value;renderStaffRows();return;}
+  if(event.target.id==='claimSearch'&&isStaff()){state.claimSearch=event.target.value;renderClaimedRows();return;}
   const ownField={ownRequestStatus:'status',ownRequestDocument:'document',ownRequestSort:'sort'}[event.target.id];
   if(ownField&&isRequester()){ownRequestFilters(ownRequestScope())[ownField]=event.target.value;updateOwnRequestResults();return;}
   if(event.target.id==='profilePhotoInput'){const file=event.target.files?.[0];event.target.value='';if(file){try{await mutateProfilePhoto(file);}catch(error){notify(error.message,true);}}return;}

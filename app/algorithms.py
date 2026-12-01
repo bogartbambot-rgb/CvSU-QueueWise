@@ -238,10 +238,6 @@ class QueueEngine:
         return [self.hash_table.get(public_id) for public_id in self.heap.ranked_copy()]
 
     def process_next(self) -> dict | None:
-        public_id = self.heap.extract_min()
-        if public_id is None:
-            return None
-        record = self.hash_table.get(public_id)
-        record['status'] = 'Processed'
-        self.hash_table.update(public_id, record)
-        return record
+        """Select the heap root for review without changing its pending status."""
+        public_id = self.heap.peek()
+        return self.hash_table.get(public_id) if public_id is not None else None

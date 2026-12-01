@@ -92,10 +92,11 @@ def test_process_next_can_be_marked_ready_then_claimed(tmp_path):
         request_id = create(c, 'Alumni', 'Daniel Reyes').json()['request']['id']
         staff_login(c)
         assert c.post('/api/admin/process-next', headers=csrf(c)).status_code == 200
-        assert c.get(f'/api/track/{request_id}').json()['request']['status'] == 'Awaiting Approval'
+        assert c.get(f'/api/track/{request_id}').json()['request']['status'] == 'Pending'
         assert c.post(f'/api/admin/requests/{request_id}/claim', headers=csrf(c)).status_code == 409
         assert c.patch(f'/api/admin/requests/{request_id}/status',
                        json={'status':'Ready for Release'},headers=csrf(c)).status_code == 409
+        assert c.post(f'/api/admin/requests/{request_id}/decision',json={'decision':'approve'},headers=csrf(c)).status_code == 200
         assert c.post(f'/api/admin/requests/{request_id}/approve',headers=csrf(c)).status_code == 200
         assert c.post(f'/api/admin/requests/{request_id}/claim', headers=csrf(c)).status_code == 200
         assert c.get(f'/api/track/{request_id}').json()['request']['status'] == 'Claimed'

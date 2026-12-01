@@ -193,6 +193,13 @@ def init_database(path: str, demo_password: str):
         ):
             if field not in columns:
                 db.execute(f'ALTER TABLE requests ADD COLUMN {field} {definition}')
+        # Return undecided legacy reviews to the pending heap. Preserve every
+        # request ID, timestamp, event, approval, and terminal outcome.
+        db.execute("""UPDATE requests SET status='Pending'
+            WHERE decision_at IS NULL AND approved_at IS NULL AND pickup_at IS NULL
+              AND claimed_at IS NULL AND declined_at IS NULL AND cancelled_at IS NULL
+              AND (status IN ('Processed','Ready for Release') OR
+                   (status='Processing' AND portal_user_id IS NOT NULL))""")
         # One request can contain several different documents. Old rows are
         # migrated as single-item requests, without modifying their IDs.
         db.execute('''CREATE TABLE IF NOT EXISTS request_documents (

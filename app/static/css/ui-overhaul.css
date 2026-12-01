@@ -1265,3 +1265,38 @@ textarea::placeholder {
 .qw-unified-login .qw-login-register{margin-top:18px;padding-top:17px}
 .qw-unified-login .qw-login-notice{margin-top:15px}
 @media(max-width:530px){.qw-unified-login{padding:37px 20px 23px}.qw-unified-login .qw-login-extra{gap:10px}.qw-unified-login .qw-popup-subtitle{margin-bottom:18px}}
+
+
+/* Dashboard priority strip and compact holiday banner */
+.admin-priority-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.95fr);gap:16px;margin:12px 0 16px;align-items:stretch}
+.admin-queue-panel,.ready-collection-panel{min-width:0}
+.admin-queue-panel .panel-header,.ready-collection-panel .panel-header{align-items:flex-start}
+.quick-next.compact,.quick-next.ready-summary{padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--surface-subtle),var(--surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.quick-next.compact strong,.quick-next.ready-summary strong{font-size:clamp(28px,4.5vw,40px);line-height:1.05}
+.admin-holiday-side{margin:0;min-height:100%;display:flex;align-items:flex-start;padding:18px}
+.admin-holiday-side .role-info-icon{flex:none}
+.admin-holiday-side strong{display:block;margin-bottom:4px}
+.admin-holiday-side p{margin:0;color:var(--text-soft);line-height:1.6}
+.admin-holiday-side small{display:block;margin-top:10px;line-height:1.5}
+
+/* Sidebar service card with rotating green accent */
+.campus-card{position:relative;overflow:hidden;isolation:isolate}
+.campus-card::before{content:'';position:absolute;inset:auto -42px -42px auto;width:124px;height:124px;border-radius:50%;background:radial-gradient(circle,rgba(36,182,84,.34) 0%,rgba(36,182,84,.12) 35%,rgba(36,182,84,0) 70%);filter:blur(6px);z-index:0;pointer-events:none;animation:campusGlowPulse 3.6s ease-in-out infinite}
+.campus-card>*{position:relative;z-index:1}
+.campus-icon{position:relative;overflow:visible}
+.campus-icon::before{content:'';position:absolute;inset:-8px;border-radius:50%;background:conic-gradient(from 0deg,rgba(20,111,53,.05),rgba(40,214,96,.95),rgba(20,111,53,.05));filter:blur(.3px);animation:campusHaloSpin 4.8s linear infinite;z-index:-1}
+.campus-icon::after{content:'';position:absolute;inset:-4px;border-radius:50%;background:var(--sidebar);z-index:-1}
+@keyframes campusHaloSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes campusGlowPulse{0%,100%{transform:scale(.94);opacity:.72}50%{transform:scale(1.06);opacity:1}}
+
+@media(max-width:980px){
+  .admin-priority-grid,.registrar-dashboard-grid{grid-template-columns:minmax(0,1fr)}
+  .admin-holiday-side{padding:16px}
+}
+
+/* Keep the refresh indicator on a fixed, centered rotation axis. */
+.auto-refresh-badge{align-items:center;justify-content:center;line-height:1.25;vertical-align:middle;max-width:100%;min-width:0;}
+.auto-refresh-badge>svg{display:block;flex:0 0 18px;width:18px;height:18px;min-width:18px;align-self:center;transform-box:view-box;transform-origin:50% 50%;animation:qwRefreshCenteredSpin 5s linear infinite;}
+.auto-refresh-badge>span,.auto-refresh-badge>small{line-height:1.25;margin:0;}
+@keyframes qwRefreshCenteredSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.auto-refresh-badge>svg{animation:none;}}

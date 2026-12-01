@@ -373,10 +373,13 @@ def display_request_status(record: dict) -> str:
         return 'Missed Pickup'
     if record.get('pickup_at') and record.get('approved_at') and datetime.fromisoformat(record['pickup_at']) > now():
         return 'Pickup Scheduled'
-    if record.get('status') == 'Ready for Release' and not record.get('approved_at'):
-        return 'Awaiting Approval'
-    if record.get('status') == 'Processed' and not record.get('approved_at'):
-        return 'Awaiting Approval'
+    if record.get('status') in ('Pending', 'Processing', 'Processed', 'Ready for Release') and not record.get('approved_at'):
+        # decision_at records acceptance for preparation; approved_at authorizes release.
+        # Legacy pre-processed rows can already have a preparation decision.
+        if record.get('decision_at'):
+            return 'Processing'
+        if record.get('status') in ('Processed', 'Ready for Release'):
+            return 'Pending'
     return record['status']
 
 
@@ -417,13 +420,8 @@ def read_staff_snapshot(db) -> dict:
             'cancelled': sum(bool(r.get('cancelled_at')) for r in records),
             'missed_pickup': sum(display_request_status(r)=='Missed Pickup' for r in records),
             'reschedule_requested': sum(display_request_status(r)=='Reschedule Requested' for r in records),
-            'processing': counts['Processing'],
+            'processing': sum(display_request_status(r) == 'Processing' for r in active_records),
             'ready': sum(r['status'] == 'Ready for Release' and r.get('approved_at') and not r.get('claimed_at') and not missed_pickup(r) and not r.get('reschedule_requested_at') and (not r.get('pickup_at') or datetime.fromisoformat(r['pickup_at']) <= now()) for r in active_records),
-            'awaiting_approval': sum(
-                (r['status'] == 'Processed' or r['status'] == 'Ready for Release')
-                and not r.get('approved_at') and not r.get('claimed_at')
-                for r in records
-            ),
             'processed': counts['Processed'] - len(claimed),
             'claimed': len(claimed),
             'ready_to_claim': sum(r['status'] == 'Ready for Release' and r.get('approved_at') and not r.get('claimed_at') and not missed_pickup(r) and not r.get('reschedule_requested_at') and (not r.get('pickup_at') or datetime.fromisoformat(r['pickup_at']) <= now()) for r in active_records),
@@ -914,9 +912,12 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                  WHERE r.portal_user_id=? ORDER BY e.id DESC LIMIT 100""", (user['id'],))]
             db.execute('COMMIT')
         for event in events:
-            if event['status'] == 'Ready for Release' and not event['approved_at']:
-                event['status'] = 'Awaiting Approval'
-                event['message'] = 'Waiting for registrar release approval.'
+            if event['status'] == 'Awaiting Approval':
+                event['status'] = 'Pending'
+                event['message'] = 'Previously selected for review; no preparation approval had been recorded at that stage.'
+            elif event['status'] == 'Ready for Release' and not event['approved_at']:
+                event['status'] = 'Pending'
+                event['message'] = 'Historical release update without recorded authorization.'
             event.pop('approved_at', None)
         return {'notifications': events}
 
@@ -1008,7 +1009,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                 'Pickup Rescheduled': 'The registrar assigned a new pickup date.',
             }
             events = [
-                {'status': ('Awaiting Approval' if row['status']=='Ready for Release' and not record.get('approved_at')
+                {'status': ('Pending' if row['status']=='Awaiting Approval' or (row['status']=='Ready for Release' and not record.get('approved_at'))
                             else row['status']),
                  'message': public_messages.get(row['status'], 'Request status updated.'),
                  'created_at': row['created_at']}
@@ -1051,28 +1052,23 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
 
     @app.post('/api/admin/process-next', dependencies=[Depends(require_csrf)])
     def process_next(request: Request, user=Depends(require_staff)):
+        # Review selection is not approval. Peek using the same fresh min-heap
+        # as the dashboard; don't extract or write a workflow event.
         with connect(database) as db:
             db.execute('BEGIN IMMEDIATE')
             try:
                 engine = QueueEngine(fetch_records(db))
-                if engine.heap.is_empty():
-                    fail(409, 'The pending queue is empty. No request to process.')
                 engine.refresh(now().date())
                 persist_scores(db, engine.records)
                 chosen = engine.process_next()
-                timestamp = now().isoformat()
-                result = db.execute('''UPDATE requests SET status=?,processed_at=?,updated_at=?
-                    WHERE id=? AND status='Pending' AND declined_at IS NULL AND cancelled_at IS NULL''',
-                    ('Processed', timestamp, timestamp, chosen['id']))
-                if result.rowcount != 1:
-                    fail(409, 'Request changed while processing. Refresh and retry.')
-                add_event(db, chosen['id'], 'Awaiting Approval', 'Registrar processed the request; release requires administrator approval')
-                add_notification(db, 'Awaiting approval', f'{chosen["public_id"]} was processed; release approval is still required.', chosen['public_id'])
+                if chosen is None:
+                    fail(409, 'The pending queue is empty. No request to review.')
+                chosen_id = chosen['public_id']
                 db.execute('COMMIT')
             except Exception:
                 db.execute('ROLLBACK')
                 raise
-        return {'message': f'{chosen["public_id"]} was processed and is awaiting registrar approval.', 'request_id': chosen['public_id']}
+        return {'request_id': chosen_id, 'message': f'{chosen_id} selected for review. Approval is required to start processing.'}
 
     @app.patch('/api/admin/requests/{public_id}/status', dependencies=[Depends(require_csrf)])
     def update_status(public_id: str, payload: ChangeStatus, request: Request, user=Depends(require_staff)):
@@ -1085,8 +1081,12 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                     fail(404, 'Request not found.')
                 if record['claimed_at'] is not None or record['cancelled_at'] or record['declined_at']:
                     fail(409, 'Claimed, cancelled, or declined requests cannot be modified.')
+                if record['portal_user_id'] is not None:
+                    fail(409, 'Use Approve Request, then Schedule Pickup for registered accounts.')
                 if payload.status == 'Ready for Release':
                     fail(409, 'Release requires explicit approval. Use Approve for Release instead.')
+                if payload.status == 'Processed':
+                    fail(409, 'Use Approve Request and confirm collection through the designated actions.')
                 if payload.status not in ALLOWED_TRANSITIONS[record['status']]:
                     fail(409, f'Cannot change status from {record["status"]} to {payload.status}.')
                 timestamp = now().isoformat()
@@ -1192,7 +1192,7 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                     # Approval of the request is separate from pickup scheduling.
                     # Existing status values remain compatible with old SQLite DBs.
                     db.execute('UPDATE requests SET decision_at=?,decision_by=?,status=?,updated_at=? WHERE id=?',
-                               (timestamp, user['username'], 'Processing' if record['status']=='Pending' else record['status'], timestamp, record['id']))
+                               (timestamp, user['username'], 'Processing', timestamp, record['id']))
                     add_event(db, record['id'], 'Approved', 'Registrar approved the request for document preparation.')
                     add_notification(db, 'Request approved', f'{public_id} was approved for processing. Pickup date is not yet scheduled.', public_id)
                     message = f'{public_id} approved for processing. Schedule collection when ready.'
@@ -1352,6 +1352,10 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
                 'SELECT * FROM notifications ORDER BY id DESC LIMIT 100')]
             unread = db.execute('SELECT COUNT(*) AS n FROM notifications WHERE is_read=0').fetchone()['n']
             db.execute('COMMIT')
+        for entry in records:
+            if entry['title'].lower() == 'awaiting approval':
+                entry['title'] = 'Previous review selection'
+                entry['message'] = f"{entry['request_public_id'] or 'Request'} was previously selected for review without preparation approval. Check its current status."
         return {'notifications': records, 'unread': unread}
 
     @app.post('/api/admin/notifications/read-all', dependencies=[Depends(require_csrf)])

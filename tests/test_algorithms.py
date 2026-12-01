@@ -80,7 +80,11 @@ def test_priorities_ties_and_fifo_history():
     assert engine.ranked()[0]['public_id'] == root_before
     chosen = engine.process_next()
     assert chosen['public_id'] == 'REQ-0001'
-    assert engine.hash_table.get('REQ-0001')['status'] == 'Processed'
+    assert engine.hash_table.get('REQ-0001')['status'] == 'Pending'
+    assert engine.heap.peek() == root_before
+    # A recorded approval changes the status; the next rebuild excludes it.
+    chosen['status'] = 'Processing'
+    engine.refresh(date(2026, 11, 10))
     assert engine.arrivals.front() == 'REQ-0001'
     assert engine.heap.peek() == 'REQ-0003'
 
