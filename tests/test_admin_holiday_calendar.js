@@ -21,3 +21,15 @@ test('compact holiday card and next-request panel precede transactions; refresh 
  assert.match(run('autoRefreshBadge()'),/aria-label="Automatic refresh every 5 seconds"/);
  const css=fs.readFileSync(path.join(__dirname,'../app/static/css/ui-overhaul.css'),'utf8');assert.match(css,/transform-box:view-box;transform-origin:50% 50%/);assert.match(source,/setInterval\(autoRefreshWorkspace,5000\)/);
 });
+
+test('scheduling review keeps calendar, holiday legend and confirmation together in the wide layout',()=>{
+ const {run}=setup();const html=run('reviewRequestHtml(r)');
+ assert.match(html,/review-card-scheduling/);
+ assert.match(html,/class="pickup-calendar-main"[\s\S]*class="pickup-calendar-side"[\s\S]*Philippine holidays/);
+ assert.ok(html.indexOf('id="reviewPickupTime"')<html.indexOf('SELECTED SCHEDULE'));
+ assert.ok(html.indexOf('id="pickupCalendarContent"')<html.indexOf('class="schedule-confirm"'));
+ assert.match(html,/id="reviewPickupTime"[^>]*value="08:00"/);
+ const css=fs.readFileSync(path.join(__dirname,'../app/static/css/ui-overhaul.css'),'utf8');
+ assert.match(css,/#pickupCalendarContent\{width:100%;max-width:none;/);
+ assert.match(css,/\.schedule-calendar-column\{grid-column:2;grid-row:1\/3;/);
+});

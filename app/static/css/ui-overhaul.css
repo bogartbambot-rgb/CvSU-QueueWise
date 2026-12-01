@@ -1300,3 +1300,66 @@ textarea::placeholder {
 .auto-refresh-badge>span,.auto-refresh-badge>small{line-height:1.25;margin:0;}
 @keyframes qwRefreshCenteredSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.auto-refresh-badge>svg{animation:none;}}
+
+
+/* Calendar layout: responsive to actual available width, not screen width. */
+#neededCalendarContent{width:100%;max-width:none;min-width:0;container-type:inline-size;box-sizing:border-box}
+.needed-calendar-layout,.pickup-calendar-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.needed-calendar-main,.needed-calendar-side,.pickup-calendar-main,.pickup-calendar-side{min-width:0}
+.needed-calendar-side .needed-holidays,.pickup-calendar-side .needed-holidays{margin:0;overflow-wrap:anywhere}
+.needed-calendar-side .needed-holiday-list,.pickup-calendar-side .needed-holiday-list{max-height:none}
+.needed-calendar-reminder,.needed-date-helper,.pickup-calendar-reminder{text-align:center;display:block;margin-inline:auto;max-width:100%;overflow-wrap:anywhere}
+.needed-date-field .needed-calendar-footer{margin-top:12px}
+#neededCalendarContent .needed-day-grid,#neededCalendarContent .needed-weekdays,.pickup-calendar-main .needed-day-grid,.pickup-calendar-main .needed-weekdays{grid-template-columns:repeat(7,minmax(0,1fr))}
+#neededCalendarContent .needed-day,.pickup-calendar-main .needed-day{min-width:0;padding-inline:0}
+@container (min-width:540px){.needed-calendar-layout{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}
+/* Only widen the registrar review dialog; preserve other modal sizes. */
+#reviewModal{width:min(1380px,calc(100vw - 32px));max-width:1380px;max-height:calc(100dvh - 28px);overflow:auto}
+#reviewModal .modal-heading{position:sticky;top:0;background:var(--surface-elevated);z-index:2;padding:14px 24px 8px}
+#reviewModal .modal-body{padding:8px 24px 24px}
+#reviewModal .review-card{align-items:start;gap:16px}
+#reviewModal .review-card-scheduling{grid-template-columns:minmax(0,1fr)}
+#reviewModal .review-card-scheduling .review-meta{grid-template-columns:repeat(3,minmax(0,1fr))}
+.schedule-collection-shell{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.schedule-copy-column,.schedule-calendar-column{min-width:0}
+.schedule-copy-column{display:flex;flex-direction:column;gap:10px}
+.schedule-copy-column .panel-subtitle,.schedule-copy-column .pickup-cutoff-note,.schedule-copy-column .registrar-validation-note,.schedule-copy-column .form-label,.schedule-copy-column .button{margin:0}
+.schedule-copy-column .button{width:100%;white-space:normal}
+.schedule-calendar-column .pickup-calendar-panel{margin:0}
+#pickupCalendarContent{container-type:inline-size;min-width:0}
+.pickup-calendar-side .pickup-time-grid{grid-template-columns:minmax(0,1fr);margin:0 0 10px;gap:8px}
+.pickup-calendar-side .pickup-time-control{margin:0;min-width:0}
+.pickup-calendar-side input{max-width:100%;min-width:0;box-sizing:border-box}
+.pickup-panel-title,.pickup-panel-value{min-width:0;overflow-wrap:anywhere}
+@container (min-width:470px){.pickup-calendar-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+@media(min-width:1000px){#reviewModal .review-card-scheduling{grid-template-columns:minmax(0,1fr) minmax(0,2.6fr)}#reviewModal .review-card-scheduling .review-meta{grid-template-columns:repeat(2,minmax(0,1fr))}.schedule-collection-shell{grid-template-columns:minmax(0,1fr) minmax(0,1.9fr)}.schedule-calendar-column{grid-column:2;grid-row:1}.schedule-copy-column{grid-column:1;grid-row:1}}
+@media(max-width:700px){#reviewModal{width:calc(100vw - 16px)}#reviewModal .modal-body{padding:8px 14px 18px}#reviewModal .modal-heading{padding:10px 14px 6px}#reviewModal .review-card-scheduling .review-meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Final review reflow: use the actual dialog width and avoid three cramped columns. */
+#pickupCalendarContent{width:100%;max-width:none;box-sizing:border-box;}
+#reviewModal .review-card-scheduling{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px;}
+#reviewModal .review-card-scheduling .review-actions,#reviewModal .review-card-scheduling .schedule-collection-shell{display:contents;}
+#reviewModal .review-card-scheduling .review-overview,#reviewModal .schedule-copy-column,#reviewModal .schedule-calendar-column{min-width:0;padding:16px;border:1px solid var(--line);border-radius:14px;}
+#reviewModal .schedule-copy-column,#reviewModal .schedule-calendar-column{background:var(--surface);}
+#reviewModal .schedule-copy-column{grid-column:1;grid-row:auto;}
+#reviewModal .schedule-calendar-column{grid-column:1;grid-row:auto;}
+#reviewModal .schedule-confirm{display:flex;justify-content:flex-end;margin-top:12px;}
+#reviewModal .schedule-confirm .button{width:100%;white-space:normal;margin:0;}
+#reviewModal .pickup-calendar-side .needed-holiday-list{max-height:180px;overflow:auto;}
+#reviewModal .pickup-calendar-reminder{margin-bottom:0;}
+#reviewModal .schedule-copy-column h3{margin:0;color:var(--text);font-size:16px;}
+#reviewModal .review-meta .doc-chip{white-space:normal;overflow-wrap:anywhere;}
+#reviewModal .pickup-selection-copy{padding:10px 12px;}
+#reviewModal .pickup-selection-copy .pickup-selection-time{font-size:18px;}
+#reviewModal .pickup-time-control input{width:100%;}
+#reviewModal .pickup-calendar-panel summary{padding:10px 12px;}
+#reviewModal .schedule-copy-column .pickup-cutoff-note{font-size:12px;}
+#neededCalendarContent .needed-calendar-side .needed-holiday-list{max-height:220px;overflow:auto;}
+#neededCalendarContent .needed-calendar-side .needed-holidays>p{text-align:center;}
+@media(min-width:900px){
+ #reviewModal .review-card-scheduling{grid-template-columns:minmax(265px,1fr) minmax(0,2fr);grid-template-rows:auto 1fr;align-items:start;}
+ #reviewModal .review-card-scheduling .review-overview{grid-column:1;grid-row:1;}
+ #reviewModal .schedule-copy-column{grid-column:1;grid-row:2;}
+ #reviewModal .schedule-calendar-column{grid-column:2;grid-row:1/3;}
+}
+@media(max-width:480px){#reviewModal .review-card-scheduling .review-overview,#reviewModal .schedule-copy-column,#reviewModal .schedule-calendar-column{padding:12px;}#reviewModal .pickup-calendar-panel{padding:4px;}#pickupCalendarContent{padding:8px;}#reviewModal .review-card-scheduling .review-meta{grid-template-columns:minmax(0,1fr);}}

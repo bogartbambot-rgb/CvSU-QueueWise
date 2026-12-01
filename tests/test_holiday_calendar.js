@@ -44,3 +44,13 @@ test('selected holiday reminder is persistent and clears when an ordinary date i
   run("state.pickerOpen=true;chooseNeededDate('2026-12-01');applyNeededDate()");assert.equal(get('dateNeededValue').value,'2026-12-01');assert.equal(get('selectedHolidayNote').hidden,true);assert.equal(get('selectedHolidayNote').textContent,'');
   run("chooseNeededDate('2026-12-25')");assert.equal(run('state.selectedCalendarDay'),'2026-12-01');assert.match(get('neededDateError').textContent,/closed Friday/);assert.equal(run('feedback.length'),0);
 });
+
+test('both requester roles render adjacent calendar and holiday panels with a centered reminder',()=>{
+ const {run}=setup();run("state.calendarAnchor='2026-12-01'");
+ for(const role of ['Student','Alumni']){
+  run(`state.user={role:'${role}'}`);const html=run('dateNeededWidget()');
+  assert.match(html,/class="needed-calendar-layout"[\s\S]*class="needed-calendar-main"[\s\S]*class="needed-calendar-side"[\s\S]*Philippine holidays/);
+  assert.match(html,/class="registrar-hours-note needed-calendar-reminder"/);
+  assert.match(html,/data-action="apply-needed-date"/);
+ }
+});
