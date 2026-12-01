@@ -15,20 +15,20 @@ function setup(){
 }
 test('recovery forms support all roles and never place reset token in rendered form',()=>{
  for(const role of ['Student','Alumni','Registrar']){
-  const {run}=setup();run(`state.authTab='${role==='Registrar'?'staff':role}'`);
-  assert.match(run('forgotPasswordPage()'),new RegExp(`value="${role}" selected`));
+  const {run}=setup();
+  assert.doesNotMatch(run('forgotPasswordPage()'),/name="account_type"/);assert.match(run('forgotPasswordPage()'),/name="identifier"/);
   assert.match(run('forgotPasswordPage()'),/registered email address/i);
   assert.match(run('resetPasswordPage()'),/resetPasswordForm/);assert.doesNotMatch(run('resetPasswordPage()'),/a{43}/);
  }
 });
-test('recovery form submits email, selected role, new password and token; returns to correct login role',async()=>{
+test('unified recovery submits identifier, new password and token; returns to unified login',async()=>{
  for(const role of ['Student','Alumni','Registrar']){
   const {run,get,listeners}=setup();run(`api=async (path,opts)=>{calls.push([path,opts.body]);return {message:'Test reply',role:'${role}'}};render=async()=>{};`);
-  const forgot=get('forgotPasswordForm');forgot.values={email:'test@example.com',account_type:role};
+  const forgot=get('forgotPasswordForm');forgot.values={identifier:role==='Registrar'?'admin':'test@example.com'};
   for(const f of listeners.submit)await f({target:forgot,preventDefault(){}});
-  assert.equal(run('calls[0][0]'),'/api/auth/forgot-password');assert.equal(run('calls[0][1].account_type'),role);
+  assert.equal(run('calls[0][0]'),'/api/auth/forgot-password');assert.equal(run('calls[0][1].identifier'),forgot.values.identifier);assert.equal(run('calls[0][1].account_type'),undefined);
   const form=get('resetPasswordForm');form.values={new_password:'NewPassword2026!',confirm_password:'NewPassword2026!'};
   for(const f of listeners.submit)await f({target:form,preventDefault(){}});
-  assert.equal(run('calls[1][0]'),'/api/auth/reset-password');assert.equal(run('calls[1][1].token'),'a'.repeat(43));assert.equal(run('state.authTab'),role==='Registrar'?'staff':role);assert.equal(run('state.user'),null);
+  assert.equal(run('calls[1][0]'),'/api/auth/reset-password');assert.equal(run('calls[1][1].token'),'a'.repeat(43));assert.doesNotMatch(run('loginModalMarkup()'),/data-auth-tab/);assert.equal(run('state.user'),null);
  }
 });

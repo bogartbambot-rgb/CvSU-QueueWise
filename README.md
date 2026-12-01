@@ -30,9 +30,9 @@ This is a demonstration system using simulated document requests, not an officia
 
 ## Functional roles and workflows
 
-**Student and Alumni:** Create an account → verify email → sign in to the correct role-specific dashboard → Document Request → New Request. Choose **multiple documents under one request ID**, purpose, requester category, preferred Date Needed with the embedded calendar, and a **required explanation** for that date. The account sees *only its own* requests, decision details, appointment, notifications and cancellation controls.
+**Student and Alumni:** Create an account → verify email → use the single login form with your registered email and password → automatically open the correct role-specific dashboard → Document Request → New Request. Choose **multiple documents under one request ID**, purpose, requester category, preferred Date Needed with the embedded calendar, and a **required explanation** for that date. The account sees *only its own* requests, decision details, appointment, notifications and cancellation controls.
 
-**Registrar:** See all submissions and priority ranking → open **Review** → examine requested documents, date and explanation → **Approve request** for preparation or **Decline request** with a required reason. When approved documents are prepared, choose **Schedule pickup** with a specific date/time and optional instructions. The requester sees `Pickup Scheduled` until the appointment, then `Ready for Release`. The registrar records **Claimed** only when the documents are actually handed over. Declined, cancelled and claimed requests are final and remain auditable/searchable.
+**Registrar:** Use the same login form with your existing registrar username and password → see all submissions and priority ranking → open **Review** → examine requested documents, date and explanation → **Approve request** for preparation or **Decline request** with a required reason. When approved documents are prepared, choose **Schedule pickup** with a specific date/time and optional instructions. The requester sees `Pickup Scheduled` until the appointment, then `Ready for Release`. The registrar records **Claimed** only when the documents are actually handed over. Declined, cancelled and claimed requests are final and remain auditable/searchable.
 
 **Cancel / correction:** Student/Alumni can cancel their own request before release is scheduled. They can then make a corrected new submission. Cancellation is not an in-place edit and preserves the original request in history.
 
@@ -71,7 +71,7 @@ New nullable columns and the document-items table are created automatically when
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-**92/92 tests passed** in the v1.12.6 build environment. The tests cover validation, permissions, multi-document atomic requests, decline reasons, cancellation, schedule-not-before-claim enforcement, old database migration and existing Gmail/PWA/priority features. Browser-level navigation and live Gmail/Railway delivery should be tested after deployment; they are not proven by the automated suite.
+**118 Python tests and 42 JavaScript tests passed** in the unified-auth update build environment. The tests cover validation, permissions, multi-document atomic requests, decline reasons, cancellation, schedule-not-before-claim enforcement, old database migration and existing Gmail/PWA/priority features. Browser-level navigation and live Gmail/Railway delivery should be tested after deployment; they are not proven by the automated suite.
 
 
 ## Missed pickup & rescheduling (v1.12.4)

@@ -8,7 +8,7 @@ const getStored = (key, fallback) => { try { return JSON.parse(localStorage.getI
 const setStored = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 const state = {
   csrf: '', user: null, today: '', documents: [], categories: [],
-  view: 'dashboard', adminData: null, notifications: [], publicTracked: [], myRequests: [], authTab: 'Student', registerRole: 'Student', verificationEmail: '',
+  view: 'dashboard', adminData: null, notifications: [], publicTracked: [], myRequests: [], registerRole: 'Student', verificationEmail: '',
   staffTab: 'all', search: '', filter: 'All', requesterFilter: 'All', claimSearch: '', reviewId: null, cancelId: null, rescheduleId: null, lastSuccessId: null, trackedResult: null,
   pickupCalendarAnchor: null, calendarAnchor: null, selectedCalendarDay: null, pickerOpen: false, requestMode: 'mine', requestDate: '', requestDraft: null,
   helpTab: 'student', installPrompt: null, isInstalled: false, busy: false, renderToken: 0,
@@ -123,7 +123,7 @@ function renderLoginModalContent(focus = false) {
   const target = $('#loginModalContent');
   if (!target) return;
   target.innerHTML = loginModalMarkup();
-  if (focus) (target.querySelector('[name="username"], [name="email"]') || target.querySelector('button, input'))?.focus();
+  if (focus) (target.querySelector('[name="identifier"]') || target.querySelector('button, input'))?.focus();
 }
 
 async function api(path, options = {}) {
@@ -519,25 +519,15 @@ function marketingLandingPage() {
 // Keep the deep-link #login while presenting the form as an accessible modal over the public page.
 function loginPage() { return marketingLandingPage(); }
 function loginModalMarkup() {
-  const staff=state.authTab==='staff';
-  const role=state.authTab==='Alumni'?'Alumni':'Student';
-  return `<div class="qw-login-popup-body"><button type="button" class="qw-popup-close" data-action="close-login" aria-label="Close sign in dialog">${icon('close')}</button>
-      ${marketingBrand('qw-popup-brand')}<h2 id="loginModalTitle">Welcome back!</h2><p class="qw-popup-subtitle">Sign in to your QueueWise account and manage document requests.</p>
-      <div class="qw-login-tabs" role="tablist" aria-label="Choose account type">
-         <button type="button" role="tab" aria-selected="${!staff&&role==='Student'}" class="${!staff&&role==='Student'?'selected':''}" data-auth-tab="Student">Student</button>
-         <button type="button" role="tab" aria-selected="${!staff&&role==='Alumni'}" class="${!staff&&role==='Alumni'?'selected':''}" data-auth-tab="Alumni">Alumni</button>
-         <button type="button" role="tab" aria-selected="${staff}" class="${staff?'selected':''}" data-auth-tab="staff">Registrar</button>
-      </div>
-      ${staff?`<form id="loginForm" class="qw-login-form"><label class="form-label">Registrar username<input id="username" name="username" autocomplete="username" maxlength="100" placeholder="Enter username" required></label>
+  return `<div class="qw-login-popup-body qw-unified-login"><button type="button" class="qw-popup-close" data-action="close-login" aria-label="Close sign in dialog">${icon('close')}</button>
+      ${marketingBrand('qw-popup-brand')}<span class="qw-unified-kicker">ONE ACCOUNT · YOUR WORKSPACE</span><h2 id="loginModalTitle">Welcome back!</h2><p class="qw-popup-subtitle">Sign in to continue to your QueueWise dashboard.</p>
+      <form id="loginForm" class="qw-login-form"><label class="form-label">Email address or username<input id="loginIdentifier" name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="Enter your email or username" required></label>
         <label class="form-label">Password<span class="qw-input-wrap"><input id="loginPass" type="password" name="password" autocomplete="current-password" maxlength="256" placeholder="Enter your password" required><button type="button" data-action="toggle-auth-password" data-target="loginPass" aria-label="Show password">${icon('eye')}</button></span></label>
-        <p class="auth-error hidden" id="authError" role="alert"></p><button type="submit" class="qw-cta qw-login-submit" id="loginSubmit">Sign in as registrar ${icon('arrow')}</button></form>`:
-        `<form id="requesterLoginForm" class="qw-login-form"><input type="hidden" name="account_type" value="${role}">
-        <label class="form-label">Email address<input type="email" name="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required></label>
-        <label class="form-label">Password<span class="qw-input-wrap"><input id="loginPass" type="password" name="password" autocomplete="current-password" maxlength="256" placeholder="Enter your password" required><button type="button" data-action="toggle-auth-password" data-target="loginPass" aria-label="Show password">${icon('eye')}</button></span></label>
-        <p class="auth-error hidden" id="authError" role="alert"></p><button type="submit" class="qw-cta qw-login-submit" id="requesterLoginSubmit">Sign in to ${role} Portal ${icon('arrow')}</button></form>`}
-      <div class="qw-login-extra">${!staff?`<button type="button" data-action="verify-email">Resend verification link</button>`:''}<button type="button" data-action="forgot-password">Forgot password?</button></div>
+        <p class="auth-error hidden" id="authError" role="alert"></p><button type="submit" class="qw-cta qw-login-submit" id="loginSubmit">Sign in ${icon('arrow')}</button></form>
+      <p class="qw-unified-hint">${icon('shield')} Students and alumni use their registered email. Registrar staff use their username.</p>
+      <div class="qw-login-extra"><button type="button" data-action="verify-email">Resend verification link</button><button type="button" data-action="forgot-password">Forgot password?</button></div>
       <div class="qw-login-register">Don't have an account? <button type="button" data-action="register">Register</button></div>
-      <p class="qw-login-notice">${icon('shield')} Authorized staff alone can manage or approve requests.</p>
+      <p class="qw-login-notice">${icon('lock')} Secure access · Automatically opens your authorized dashboard.</p>
     </div>`;
 }
 function registerPage() {
@@ -591,12 +581,11 @@ function switchRegistrationRole(role) {
   });
 }
 function forgotPasswordPage() {
-  const role=state.authTab==='staff'?'Registrar':state.authTab==='Alumni'?'Alumni':'Student';
   return authFrame(`<div class="auth-signin-icon">${icon('lock')}</div><p class="eyebrow">ACCOUNT RECOVERY</p>
-    <h2>Forgot your password?</h2><p class="auth-card-intro">Enter the email associated with your QueueWise account. We'll send a secure password reset link if the account is eligible.</p>
-    <form id="forgotPasswordForm" class="form-stack"><label class="form-label">Account type<select name="account_type">${['Student','Alumni','Registrar'].map(r=>`<option value="${r}" ${r===role?'selected':''}>${r}</option>`).join('')}</select></label>
-    <label class="form-label">Registered email address<input type="email" name="email" autocomplete="email" maxlength="254" required value="${escapeHtml(state.recoveryEmail||'')}" placeholder="you@gmail.com"></label>
-    <p class="form-hint">For Registrar, use the recovery email configured by the system owner. For Student and Alumni, use your verified registration email.</p>
+    <h2>Forgot your password?</h2><p class="auth-card-intro">Enter your account identifier. We'll send a secure password reset link to the registered recovery address if the account is eligible.</p>
+    <form id="forgotPasswordForm" class="form-stack">
+    <label class="form-label">Registered email address or registrar username<input name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required value="${escapeHtml(state.recoveryEmail||'')}" placeholder="Enter your email or username"></label>
+    <p class="form-hint">Students and alumni: use your verified email. Registrar: use your username to send a link to the authorized recovery email, or enter that email if it is not shared with a student or alumni account.</p>
     <p id="recoveryError" class="auth-error hidden" role="alert"></p><p id="recoveryResult" class="auth-private-note hidden" role="status"></p>
     <button type="submit" id="recoverySubmit" class="button primary full">${icon('bell')} Send reset link</button></form>
     <p class="form-hint" style="margin-top:16px">The link expires in 30 minutes. Never share it. Your Google account password is not required.</p><button class="button outline full" data-action="recovery-login">Back to sign in</button>`);
@@ -1450,7 +1439,7 @@ async function executeAction(action, element) {
   if (action==='go-dashboard') return navigate('dashboard');
   if (action==='focus-features') {$('#qwFeatures')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
   if (action==='close-login') {closeModal('loginModal');return navigate('dashboard');}
-  if (action==='forgot-password') {state.recoveryEmail=$('#loginModalContent [name="email"]')?.value||'';return navigate('forgot-password');}
+  if (action==='forgot-password') {state.recoveryEmail=$('#loginIdentifier')?.value||'';return navigate('forgot-password');}
   if (action==='recovery-login') return navigate('login');
   if (action==='privacy') {return openModal('privacyModal');}
   if (action==='toggle-auth-password') {const field=document.getElementById(element.dataset.target);if(field){field.type=field.type==='password'?'text':'password';element.setAttribute('aria-label',field.type==='password'?'Show password':'Hide password');}return;}
@@ -1459,10 +1448,9 @@ async function executeAction(action, element) {
   if (action==='profile') return navigate('profile');
   if(action==='choose-profile-photo'){if(state.user&&!photoBusy)$('#profilePhotoInput')?.click();return;}
   if(action==='remove-profile-photo'){if(state.user&&state.user.photo_version&&await confirmAction('Remove your profile photo?','Remove photo'))return mutateProfilePhoto();return;}
-  if (action==='login') {state.authTab=isRequester()?state.user.role:(state.registerRole||'Student');return navigate('login');}
+  if (action==='login') return navigate('login');
   if (action==='register') return navigate('register');
   if (action==='verify-email') return navigate('verify-email');
-  if (action==='switch-requester') {state.authTab='Student';return render();}
   if (action==='theme') return setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark', element);
   if (action==='install') return installApp();
   if (action==='toggle-password') {const field=$('#password');if(field){field.type=field.type==='password'?'text':'password';element.setAttribute('aria-label',field.type==='password'?'Show password':'Hide password');}return;}
@@ -1473,7 +1461,7 @@ async function executeAction(action, element) {
   if (action==='copy-success') { try { await navigator.clipboard.writeText(state.lastSuccessId||'');notify('Reference ID copied.',false,'Copied to clipboard'); } catch {notify('Please copy the reference ID manually.',true);} return; }
   if (action==='track-success' && isRequester()) {closeModal('successModal');state.requestMode='mine';navigate('requests');return;}
   if (action==='track-success') {closeModal('successModal');navigate('dashboard');setTimeout(()=>{const field=$('#homeTrackInput');if(field){field.value=state.lastSuccessId;field.closest('form').requestSubmit();}},200);return;}
-  if (action==='logout') {await api('/api/auth/logout',{method:'POST'});state.user=null;resetActivity();state.adminData=null;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];state.notifications=[];state.unread=0;state.authTab='Student';return navigateDirect('login');}
+  if (action==='logout') {await api('/api/auth/logout',{method:'POST'});state.user=null;resetActivity();state.adminData=null;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];state.notifications=[];state.unread=0;return navigateDirect('login');}
   if(action==='my-request-details') {
     if(!isRequester())throw Error('Student/Alumni login required.');
     const record=state.myRequests?.find(r=>r.public_id===element.dataset.id);
@@ -1594,8 +1582,6 @@ document.addEventListener('click',async event=>{
   if(tab){state.helpTab=tab.dataset.helpTab;renderHelp();return;}
   const registrationRole=event.target.closest('[data-register-role]');
   if(registrationRole){switchRegistrationRole(registrationRole.dataset.registerRole);return;}
-  const authTab=event.target.closest('[data-auth-tab]');
-  if(authTab){state.authTab=authTab.dataset.authTab;renderLoginModalContent(true);return;}
   const pickupNav=event.target.closest('[data-pickup-nav]');
   if(pickupNav){if(isStaff())movePickupMonth(pickupNav.dataset.pickupNav);return;}
   const pickupDay=event.target.closest('[data-pickup-day]');
@@ -1648,7 +1634,7 @@ document.addEventListener('submit',async event=>{
   if(form.id==='forgotPasswordForm'){
     event.preventDefault();const submit=$('#recoverySubmit');if(submit.disabled)return;submit.disabled=true;
     const errorNote=$('#recoveryError'), result=$('#recoveryResult');errorNote.classList.add('hidden');result.classList.add('hidden');
-    try{const fields=Object.fromEntries(new FormData(form));state.authTab=fields.account_type==='Registrar'?'staff':fields.account_type;const reply=await api('/api/auth/forgot-password',{method:'POST',body:fields});result.textContent=reply.message;result.classList.remove('hidden');}
+    try{const fields=Object.fromEntries(new FormData(form));const reply=await api('/api/auth/forgot-password',{method:'POST',body:fields});result.textContent=reply.message;result.classList.remove('hidden');}
     catch(error){errorNote.textContent=error.message;errorNote.classList.remove('hidden');}finally{submit.disabled=false;}return;
   }
   if(form.id==='resetPasswordForm'){
@@ -1656,7 +1642,7 @@ document.addEventListener('submit',async event=>{
     try{const fields=Object.fromEntries(new FormData(form));if(fields.new_password!==fields.confirm_password)throw Error('The new passwords do not match.');
       const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
       const reply=await api('/api/auth/reset-password',{method:'POST',body:{...fields,token}});
-      state.user=null;resetActivity();state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;state.requestDraft=null;state.requestDate='';state.pickerOpen=false;state.requestMode='mine';state.authTab=reply.role==='Registrar'?'staff':reply.role;
+      state.user=null;resetActivity();state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;state.requestDraft=null;state.requestDate='';state.pickerOpen=false;state.requestMode='mine';
       history.replaceState(null,'',location.pathname+location.search+'#login');await render();notify(reply.message,false,'Password updated');
     }catch(error){note.textContent=error.message;note.classList.remove('hidden');}finally{submit.disabled=false;}return;
   }
@@ -1664,7 +1650,7 @@ document.addEventListener('submit',async event=>{
     event.preventDefault();const submit=$('#verifySubmit');submit.disabled=true;
     const token=new URLSearchParams(location.hash.split('?')[1]||'').get('token')||'';
     try {const response=await api('/api/auth/verify-email',{method:'POST',body:{token}});
-      state.authTab=state.registerRole||'Student';history.replaceState(null,'',location.pathname+location.search+'#login');await render();notify(response.message,false,'Email verified');}
+      history.replaceState(null,'',location.pathname+location.search+'#login');await render();notify(response.message,false,'Email verified');}
     catch(error){const note=$('#verificationError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}
     finally {if(submit.isConnected)submit.disabled=false;}return;
   }
@@ -1674,16 +1660,12 @@ document.addEventListener('submit',async event=>{
     catch(error){const note=$('#resendError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}
     finally {submit.disabled=false;}return;
   }
-  if(form.id==='requesterLoginForm'){
-    event.preventDefault();const submit=$('#requesterLoginSubmit');submit.disabled=true;
-    try {const response=await api('/api/auth/requester-login',{method:'POST',body:Object.fromEntries(new FormData(form))});state.user=response.user;state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.myRequests=[];await navigateDirect('dashboard');}
-    catch(error){const note=$('#authError');if(note){note.textContent=error.message;note.classList.remove('hidden');}notify(error.message,true);}finally{submit.disabled=false;}return;
-  }
   if(form.id==='loginForm'){
-    event.preventDefault();const button=$('#loginSubmit');button.disabled=true;
+    event.preventDefault();const button=$('#loginSubmit');if(button.disabled)return;button.disabled=true;
     try{
-      const response=await api('/api/auth/login',{method:'POST',body:Object.fromEntries(new FormData(form))});
-      state.user=response.user;state.adminData=null;form.reset();await navigateDirect('dashboard');
+      const response=await api('/api/auth/unified-login',{method:'POST',body:Object.fromEntries(new FormData(form))});
+      resetActivity();state.user=response.user;state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;
+      state.requestMode='mine';state.requestDate='';state.requestDraft=null;state.pickerOpen=false;state.recoveryEmail='';form.reset();await navigateDirect('dashboard');
     }catch(error){const notice=$('#authError');if(notice){notice.textContent=error.message;notice.classList.remove('hidden');}notify(error.message,true);}finally{button.disabled=false;}return;
   }
   if(form.id==='passwordForm'){
@@ -1692,9 +1674,8 @@ document.addEventListener('submit',async event=>{
       const fields=Object.fromEntries(new FormData(form));
       if(fields.new_password!==fields.confirm_password)throw Error('The new passwords do not match.');
       const endpoint=isStaff()?'/api/admin/change-password':'/api/my/change-password';
-      const role=state.user?.role;
       const response=await api(endpoint,{method:'POST',body:{current_password:fields.current_password,new_password:fields.new_password}});
-      state.user=null;resetActivity();state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;state.requestDraft=null;state.requestDate='';state.pickerOpen=false;state.requestMode='mine';state.authTab=role==='Registrar'?'staff':role;await navigateWithNotice('login',response.message,'Password updated');
+      state.user=null;resetActivity();state.adminData=null;state.myRequests=[];state.notifications=[];state.unread=0;state.requestDraft=null;state.requestDate='';state.pickerOpen=false;state.requestMode='mine';await navigateWithNotice('login',response.message,'Password updated');
     }catch(error){notify(error.message,true);}finally{button.disabled=false;state.busy=false;}
   }
 });

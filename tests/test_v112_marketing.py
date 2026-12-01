@@ -10,7 +10,7 @@ def test_marketing_shell_and_logo(tmp_path):
         assert css.status_code == 200
         for marker in ('id="loginModal"','id="loginModalContent"','id="privacyModal"','/static/css/marketing.css?v=1.12','v1.12'):
             assert marker in html,marker
-        for marker in ('function marketingLandingPage()', 'function loginModalMarkup()', 'function registerPage()', 'id="requesterLoginForm"', 'id="loginForm"','id="registerForm"', 'data-action="close-login"', 'data-auth-tab="staff"','data-register-role="Alumni"','name="consent"', 'data-action="toggle-auth-password"', 'function loginPage()', 'function loginModalMarkup()'):
+        for marker in ('function marketingLandingPage()', 'function loginModalMarkup()', 'function registerPage()', 'name="identifier"', 'id="loginForm"','id="registerForm"', 'data-action="close-login"', '/api/auth/unified-login','data-register-role="Alumni"','name="consent"', 'data-action="toggle-auth-password"', 'function loginPage()', 'function loginModalMarkup()'):
             assert marker in js,marker
         for asset in ('/static/icons/queuewise-logo.png','/static/icons/icon-192.png','/static/icons/icon-512.png'):
             response=c.get(asset)

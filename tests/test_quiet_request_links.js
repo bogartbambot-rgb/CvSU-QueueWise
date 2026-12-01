@@ -16,9 +16,9 @@ function setup(){
 test('successful login and logout are silent for all three roles; login errors still show',async()=>{
  for(const role of ['Registrar','Student','Alumni']){
   const {run,get,listeners}=setup();run(`api=async path=>{calls.push(path);return {user:{id:1,role:'${role}'}};}`);
-  const form=get(role==='Registrar'?'loginForm':'requesterLoginForm');form.values={password:'sample'};
+  const form=get('loginForm');form.values={identifier:role==='Registrar'?'admin':'test@example.com',password:'sample'};
   for(const f of listeners.submit)await f({target:form,preventDefault(){}});
-  assert.equal(run('state.user.role'),role);assert.equal(run('routes.at(-1)'),'dashboard');assert.equal(run('messages.length'),0);
+  assert.equal(run('calls[0]'),'/api/auth/unified-login');assert.equal(run('state.user.role'),role);assert.equal(run('routes.at(-1)'),'dashboard');assert.equal(run('messages.length'),0);
   await run("executeAction('logout',{})");assert.equal(run('state.user'),null);assert.equal(run('routes.at(-1)'),'login');assert.equal(run('messages.length'),0);
   run("api=async()=>{throw Error('Invalid credentials')}");for(const f of listeners.submit)await f({target:form,preventDefault(){}});assert.equal(run('messages.at(-1)[0]'),'Invalid credentials');
  }
@@ -44,4 +44,19 @@ test('no request link on general notices and no cross-account or missing record 
  const {run,get}=setup();run("state.user={id:1,role:'Student'};state.myRequests=[];state.adminData={requests:[r]};state.notifications=[{public_id:'REQ-0001',created_at:'1',status:'Pending'}];");await run('handleNotificationOpenByKey(notificationKey(state.notifications[0]))');assert.equal(get('myRequestDetailsModal').open,false);assert.match(run('messages.at(-1)[0]'),/no longer available/);
  run("state.pendingNotificationTarget={view:'requests',requestId:'REQ-0001',owner:'Student:1'};state.user.id=2;state.myRequests=[r];completeNotificationJump()");assert.equal(get('myRequestDetailsModal').open,false);
  run("state.user={role:'Registrar',id:1};state.view='notifications';state.notifications=[{id:1,title:'General notice',message:'See REQ-0001'}];patchWorkspaceMarkup=()=>{};");await run('handleNotificationOpenByKey(notificationKey(state.notifications[0]))');assert.equal(run('state.view'),'notifications');assert.equal(get('staffDetailsModal').open,false);
+});
+
+test('single login form has no role picker and registration retains Student/Alumni choices',()=>{
+ const {run}=setup();
+ const markup=run('loginModalMarkup()');
+ assert.equal((markup.match(/<form\b/g)||[]).length,1);
+ assert.match(markup,/name="identifier"[^>]*autocomplete="username"/);
+ assert.match(markup,/name="password"[^>]*autocomplete="current-password"/);
+ assert.doesNotMatch(markup,/data-auth-tab|name="account_type"|requesterLoginForm/);
+ assert.match(markup,/data-action="forgot-password"/);
+ assert.match(markup,/data-action="verify-email"/);
+ const registration=run('registerPage()');
+ assert.match(registration,/data-register-role="Student"/);
+ assert.match(registration,/data-register-role="Alumni"/);
+ assert.doesNotMatch(registration,/data-register-role="Registrar"/);
 });

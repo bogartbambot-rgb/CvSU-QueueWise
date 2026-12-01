@@ -148,8 +148,8 @@ def test_new_registration_ui_static_routes(tmp_path):
     with TestClient(create_app(str(tmp_path/'ui.db'), testing=True)) as c:
         ui=c.get('/static/js/app.js').text
         for term in ('function registerPage()', 'function requesterDashboard()', 'function myRequestsTable(', 
-                     'id="registerForm"', 'id="requesterLoginForm"', 'id="requesterType"',
-                     "view==='register'", 'data-auth-tab="staff"', 'id="requestForm"',
+                     'id="registerForm"', 'name="identifier"', 'id="requesterType"',
+                     "view==='register'", '/api/auth/unified-login', 'id="requestForm"',
                      'function authFrame(', 'state.user?.role'):
             assert term in ui,term
         assert 'v=1.12' in c.get('/').text

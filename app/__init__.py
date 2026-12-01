@@ -85,6 +85,11 @@ class LoginPayload(BaseModel):
     password: str = Field(max_length=256)
 
 
+class UnifiedLoginPayload(BaseModel):
+    identifier: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
 class NewRequest(BaseModel):
     requester_name: str = Field(max_length=200)
     # Optional for backwards-compatible API clients. New UI requires a selection.
@@ -127,8 +132,9 @@ class RequesterLoginPayload(BaseModel):
 
 
 class ForgotPassword(BaseModel):
-    email: str = Field(max_length=254)
-    account_type: Literal['Student', 'Alumni', 'Registrar']
+    email: str | None = Field(default=None, max_length=254)
+    identifier: str | None = Field(default=None, max_length=254)
+    account_type: Literal['Student', 'Alumni', 'Registrar'] | None = None
 
 
 class ResetPassword(BaseModel):
@@ -539,6 +545,32 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
         return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'],
                 'user': {'id': user['id'], 'username': user['username'], 'display_name': user['display_name'], 'role': 'Registrar', 'photo_version': user['photo_version']}}
 
+    @app.post('/api/auth/unified-login', dependencies=[Depends(require_csrf)])
+    def unified_login(payload: UnifiedLoginPayload, request: Request):
+        identifier = payload.identifier.strip().lower()
+        # Portal email and staff username are separate login namespaces. Never
+        # accept a client-provided role or retry a password against another role.
+        staff = '@' not in identifier
+        with connect(database) as db:
+            if staff:
+                user = db.execute('SELECT * FROM users WHERE username=?', (identifier,)).fetchone()
+            else:
+                user = db.execute('SELECT * FROM portal_users WHERE email=?', (identifier,)).fetchone()
+        # Keep the cost of invalid usernames comparable to bad passwords.
+        dummy = 'pbkdf2_sha256$260000$' + '00' * 16 + '$' + '00' * 32
+        valid = verify_password(payload.password, user['password_hash'] if user else dummy)
+        if not user or not valid:
+            fail(401, 'Incorrect email, username or password.')
+        if not staff and not user['email_verified_at']:
+            fail(403, 'Email not verified. Open the verification email, or request a new link.')
+        request.session.clear()
+        request.session['staff_id' if staff else 'portal_user_id'] = user['id']
+        request.session['session_version'] = user['session_version']
+        request.session['csrf'] = secrets.token_urlsafe(32)
+        identity = ({'id': user['id'], 'username': user['username'], 'display_name': user['display_name'],
+                     'role': 'Registrar', 'photo_version': user['photo_version']} if staff else public_user(user))
+        return {'message': 'Signed in successfully.', 'csrf_token': request.session['csrf'], 'user': identity}
+
     @app.post('/api/auth/register', status_code=201, dependencies=[Depends(require_csrf)])
     def register_requester(payload: RegisterPayload, request: Request):
         # Never silently create an account that cannot receive an activation email.
@@ -681,21 +713,48 @@ def create_app(db_path: str | None = None, testing: bool = False) -> FastAPI:
 
     @app.post('/api/auth/forgot-password', dependencies=[Depends(require_csrf)])
     def forgot_password(payload: ForgotPassword, background_tasks: BackgroundTasks):
-        email = validated_email(payload.email)
+        if (payload.email is None) == (payload.identifier is None):
+            fail(400, 'Enter your registered email address or registrar username.')
+        if payload.identifier is not None and payload.account_type is not None:
+            fail(400, 'Enter your account identifier without selecting a role.')
+        identifier = (payload.identifier if payload.identifier is not None else payload.email).strip().lower()
+        if not identifier:
+            fail(400, 'Enter your registered email address or registrar username.')
+        username_recovery = payload.identifier is not None and '@' not in identifier
+        email = '' if username_recovery else validated_email(identifier)
         if not sender_configured(testing):
             fail(503, 'Email recovery is temporarily unavailable. Contact the registrar for assistance.')
         generic = {'message': 'If the address is eligible for password recovery, a reset link will be sent. Check Inbox and Spam.'}
         stamp = datetime.now(timezone.utc)
-        kind = 'users' if payload.account_type == 'Registrar' else 'portal_users'
+        kind = 'portal_users'
         with connect(database) as db:
             db.execute('BEGIN IMMEDIATE')
-            if kind == 'users':
-                # Administrator email must be preconfigured by the deployment owner, never supplied by a reset caller.
-                configured = os.environ.get('QUEUEWISE_ADMIN_RECOVERY_EMAIL', '').strip().lower()
-                account = db.execute("SELECT id,display_name AS name FROM users WHERE username='admin'").fetchone() if configured and hmac.compare_digest(configured.encode(), email.encode()) else None
-            else:
+            configured = os.environ.get('QUEUEWISE_ADMIN_RECOVERY_EMAIL', '').strip().lower()
+            account = None
+            if username_recovery:
+                # Staff recovery by username always sends to the deployment's
+                # authorized address, never to an address supplied by a caller.
+                kind = 'users'
+                if configured and EMAIL_RE.fullmatch(configured) and identifier == 'admin':
+                    email = configured
+                    account = db.execute("SELECT id,display_name AS name FROM users WHERE username='admin'").fetchone()
+            elif payload.account_type == 'Registrar':
+                kind = 'users'
+                if configured and hmac.compare_digest(configured.encode(), email.encode()):
+                    account = db.execute("SELECT id,display_name AS name FROM users WHERE username='admin'").fetchone()
+            elif payload.account_type:
                 account = db.execute('SELECT id,full_name AS name FROM portal_users WHERE email=? AND account_type=? AND email_verified_at IS NOT NULL',
                                      (email, payload.account_type)).fetchone()
+            else:
+                # Registered portal emails take precedence even if unverified.
+                # If the same address is also the admin recovery email, use
+                # the admin username to recover the staff account explicitly.
+                portal = db.execute('SELECT id,full_name AS name,email_verified_at FROM portal_users WHERE email=?', (email,)).fetchone()
+                if portal:
+                    account = portal if portal['email_verified_at'] else None
+                elif configured and hmac.compare_digest(configured.encode(), email.encode()):
+                    kind = 'users'
+                    account = db.execute("SELECT id,display_name AS name FROM users WHERE username='admin'").fetchone()
             if not account:
                 db.execute('COMMIT')
                 return generic
