@@ -533,7 +533,7 @@ function marketingLandingPage() {
     {iconName:'shield',name:'Private accounts',desc:'Only your own requests appear in your Student or Alumni portal.'}
   ];
   return `<div class="qw-marketing-page">${marketingHeader()}
-   <main class="qw-marketing-main"><section class="qw-marketing-intro" aria-labelledby="qwHeroTitle"><span class="qw-kicker">DOCUMENT REQUEST PORTAL</span>
+   <main class="qw-marketing-main"><div class="qw-paper-wind" aria-hidden="true">${Array.from({length:10},()=>'<span class="qw-paper-flight"><span class="qw-paper-sheet"><span class="qw-paper-lines"></span></span></span>').join('')}</div><section class="qw-marketing-intro" aria-labelledby="qwHeroTitle"><span class="qw-kicker">DOCUMENT REQUEST PORTAL</span>
      <h1 id="qwHeroTitle">Request documents.<br>Follow every step.<br><em>Stay informed.</em></h1>
      <p>One convenient space for students and alumni to submit academic document requests, review approvals, and view pickup schedules.</p>
      <div class="qw-hero-buttons"><button type="button" class="qw-cta" data-action="login">Sign in ${icon('arrow')}</button><button type="button" class="qw-cta qw-cta-outline" data-action="register">Create an account ${icon('arrow')}</button></div>

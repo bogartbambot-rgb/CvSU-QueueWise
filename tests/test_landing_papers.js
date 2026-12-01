@@ -1,0 +1,21 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.join(__dirname,'..');
+const js=fs.readFileSync(path.join(root,'app/static/js/app.js'),'utf8').replace(/^start\(\);$/m,'');
+const css=fs.readFileSync(path.join(root,'app/static/css/ui-overhaul.css'),'utf8');
+test('landing papers are decorative and preserve unified sign-in and registration',()=>{
+  const context=vm.createContext({document:{addEventListener(){},querySelector(){return {addEventListener(){}};},querySelectorAll(){return [];}},window:{addEventListener(){}}});
+  vm.runInContext(js,context);
+  const html=vm.runInContext('marketingLandingPage()',context);
+  assert.match(html,/class="qw-paper-wind" aria-hidden="true"/);
+  assert.equal((html.match(/class="qw-paper-flight"/g)||[]).length,10);
+  assert.match(html,/data-action="login"/);
+  assert.match(html,/data-action="register"/);
+  assert.match(html,/id="qwFeatures"/);
+  assert.doesNotMatch(vm.runInContext('registerPage()',context),/qw-paper-wind/);
+  assert.match(css,/\.qw-paper-wind\s*\{[^}]*pointer-events:\s*none/s);
+  assert.match(css,/prefers-reduced-motion: reduce\)\s*\{\s*\.qw-paper-wind\s*\{\s*display: none/s);
+});
