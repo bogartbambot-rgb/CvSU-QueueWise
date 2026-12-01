@@ -85,3 +85,11 @@ test('process next opens highest-priority review without approval or mutation',a
  assert.equal(get('reviewModal').open,true);assert.match(get('reviewContent').innerHTML,/REQ-0001/);assert.match(get('reviewContent').innerHTML,/Approve request/);assert.match(get('reviewContent').innerHTML,/Decline request/);
  run("state.user={role:'Student',id:2}");await assert.rejects(run("executeAction('process-next',{})"),/Registrar access required/);
 });
+
+ test('compact decision design is isolated from scheduling and finalized reviews',()=>{
+ const {run}=setup();const html=run('reviewRequestHtml(a)');
+ assert.match(html,/review-card-decision/);assert.match(html,/id="reviewDeclineReason"/);assert.match(html,/Approve request/);assert.match(html,/Decline request/);
+ assert.doesNotMatch(run('reviewRequestHtml(b)'),/review-card-decision/);
+ const scheduling=run("reviewRequestHtml({...a,status:'Processing',decision_at:'2026-12-01'})");
+ assert.match(scheduling,/review-card-scheduling/);assert.doesNotMatch(scheduling,/review-card-decision/);assert.match(scheduling,/schedule-confirm/);
+ });

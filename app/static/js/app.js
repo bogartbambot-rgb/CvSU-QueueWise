@@ -1226,7 +1226,7 @@ function reviewRequestHtml(r) {
   const canClaim=!closed&&r.approved_at&&!canReschedule;
   const deadlineReason=escapeHtml(r.date_reason||'Legacy record — no explanation provided');
   const localValue=suggestedPickup();
-  return `<div class="review-card${canSchedule?' review-card-scheduling':''}">
+  return `<div class="review-card${canSchedule?' review-card-scheduling':canDecide?' review-card-decision':''}">
     <div class="review-overview"><span class="eyebrow">REQUEST DETAILS · ${escapeHtml(r.public_id)}</span><div class="requester-identity requester-identity-large">${requesterAvatar(r)}<h3 class="requester-identity-copy">${escapeHtml(r.requester_name)} <span class="requester-pill">${escapeHtml(requesterLabel(r))}</span></h3></div>
       <div class="review-meta"><div><small>Requested documents</small><div class="doc-chip-list">${documentsMarkup(r)}</div></div><div><small>Purpose</small><strong>${escapeHtml(r.purpose||'Not stated')}</strong></div><div><small>Date needed by requester</small><strong>${dayLabel(r.deadline)}</strong>${holidayInline(r.deadline)}</div><div><small>Why this date?</small><p>${deadlineReason}</p></div><div><small>Current status</small>${statusBadge(status)}</div><div><small>Priority score</small><strong>${Number(r.priority_score).toFixed(2)} / 100</strong></div></div>
       ${r.declined_reason?`<p class="decision-alert"><strong>Declined:</strong> ${escapeHtml(r.declined_reason)}</p>`:''}

@@ -1363,3 +1363,29 @@ textarea::placeholder {
  #reviewModal .schedule-calendar-column{grid-column:2;grid-row:1/3;}
 }
 @media(max-width:480px){#reviewModal .review-card-scheduling .review-overview,#reviewModal .schedule-copy-column,#reviewModal .schedule-calendar-column{padding:12px;}#reviewModal .pickup-calendar-panel{padding:4px;}#pickupCalendarContent{padding:8px;}#reviewModal .review-card-scheduling .review-meta{grid-template-columns:minmax(0,1fr);}}
+
+/* Decision review only: compact dialog, clean identity and balanced action panel. */
+#reviewModal:has(.review-card-decision){width:min(980px,calc(100vw - 32px));max-width:980px;border-radius:22px;}
+#reviewModal:has(.review-card-decision) .modal-heading{padding:14px 22px 6px;}
+#reviewModal:has(.review-card-decision) .modal-body{padding:6px 22px 22px;}
+#reviewModal:has(.review-card-decision) h2{font-size:22px;margin-bottom:6px;}
+#reviewModal:has(.review-card-decision) .modal-subtitle{margin-bottom:14px;}
+#reviewModal .review-card-decision{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;margin-top:14px;align-items:stretch;}
+#reviewModal .review-card-decision .review-overview,#reviewModal .review-card-decision .review-actions{padding:18px;border-radius:16px;min-width:0;background:var(--surface);border-color:var(--line);}
+#reviewModal .review-card-decision .review-overview>.eyebrow{font-size:10px;letter-spacing:.09em;color:var(--green-deep);}
+#reviewModal .review-card-decision .requester-identity{gap:11px;margin:12px 0 16px;padding:12px;background:var(--green-tint);border:1px solid var(--line);border-radius:12px;}
+#reviewModal .review-card-decision .requester-identity h3{font-size:17px;line-height:1.4;overflow-wrap:anywhere;}
+#reviewModal .review-card-decision .review-meta{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+#reviewModal .review-card-decision .review-meta>div{padding:10px;background:var(--surface-subtle);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere;}
+#reviewModal .review-card-decision .review-meta small{font-size:10px;letter-spacing:.035em;line-height:1.35;}
+#reviewModal .review-card-decision .review-meta strong,#reviewModal .review-card-decision .review-meta p{font-size:12px;}
+#reviewModal .review-card-decision .review-meta .badge{white-space:normal;max-width:100%;}
+#reviewModal .review-card-decision .review-actions{display:flex;flex-direction:column;gap:10px;}
+#reviewModal .review-card-decision .review-actions h3{font-size:18px;margin:0;}
+#reviewModal .review-card-decision .review-actions .panel-subtitle{margin:0;line-height:1.6;}
+#reviewModal .review-card-decision .review-actions .form-label{margin:5px 0 0;}
+#reviewModal .review-card-decision textarea{min-height:94px;resize:vertical;}
+#reviewModal .review-card-decision .review-button-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto;padding-top:8px;}
+#reviewModal .review-card-decision .review-button-pair .button{min-width:0;white-space:normal;min-height:44px;margin:0;text-align:center;justify-content:center;}
+@media(max-width:700px){#reviewModal:has(.review-card-decision){width:calc(100vw - 16px);}#reviewModal:has(.review-card-decision) .modal-body{padding:6px 14px 16px;}#reviewModal .review-card-decision{grid-template-columns:minmax(0,1fr);}#reviewModal .review-card-decision .review-overview,#reviewModal .review-card-decision .review-actions{padding:13px;}}
+@media(max-width:380px){#reviewModal .review-card-decision .review-meta,#reviewModal .review-card-decision .review-button-pair{grid-template-columns:minmax(0,1fr);}}
